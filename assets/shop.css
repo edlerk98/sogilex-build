@@ -38,3 +38,37 @@
 .shop-sold { margin: 4px 0 0; font-size: 13px; font-weight: 600; color: #9A2E4A; }
 .shop-buy { margin-top: auto; align-self: flex-start; padding: 7px 16px; border-radius: 999px; background: #221A26; color: #fff; font-weight: 600; font-size: 14px; }
 .shop-empty { color: #5E4D63; }
+
+/* Round 2: items first, folding sections, owner-named options, the look */
+.s-section-h h3 { margin: 0; font-family: var(--head); font-weight: 600; font-size: 20px; }
+.s-section-h .mhint { margin-top: 4px; }
+.s-fold > summary { cursor: pointer; list-style: none; font-family: var(--mono); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--mute);
+  min-height: 32px; display: flex; align-items: center; gap: 8px; }
+.s-fold > summary::-webkit-details-marker { display: none; }
+.s-fold > summary::after { content: "▾"; margin-left: auto; transition: transform .15s; }
+.s-fold:not([open]) > summary::after { transform: rotate(-90deg); }
+.s-fold > summary:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; border-radius: 6px; }
+.s-opt { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 8px; align-items: end; }
+.s-opt-x { margin-bottom: 4px; }
+.s-opt-add { align-self: flex-start; min-height: 36px; }
+@media (max-width: 480px) { .s-opt { grid-template-columns: minmax(0, 1fr) auto; } .s-opt > .field:nth-child(2) { grid-column: 1; grid-row: 2; } .s-opt-x { grid-row: 1 / span 2; grid-column: 2; align-self: center; } }
+.choice.s-sw { width: 40px; padding: 0; background: var(--sw); }
+.choice.s-sw-logo::before { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--sw, linear-gradient(90deg, #F0458F, #FF9A4D)); margin-right: 8px; display: inline-block; vertical-align: -2px; }
+.choice.s-sw-any { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.s-color { width: 24px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }
+
+/* Preview: accent, dark background, list layout, photo shapes (the Worker's page follows the same choices) */
+.shop-sheet { --ac: #221A26; }
+.shop-buy { background: var(--ac); }
+.shop-tabs span:first-child { border-color: var(--ac); }
+.shop-sheet.look-dark { background: #17121B; color: #F3EEF5; }
+.look-dark .shop-head p, .look-dark .shop-cat-h, .look-dark .shop-desc, .look-dark .shop-opts { color: #B9ADC0; }
+.look-dark .shop-card { background: #221B28; border-color: #3A2F42; }
+.look-dark .shop-tabs span { border-color: #3A2F42; }
+.look-dark .shop-img { background: #2C2433; }
+.shape-tall .shop-img { aspect-ratio: 4 / 5; }
+.shape-wide .shop-img { aspect-ratio: 4 / 3; }
+.layout-list .shop-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.layout-list .shop-card { flex-direction: row; align-items: stretch; }
+.layout-list .shop-img { width: 96px; flex: none; aspect-ratio: 1; }
+.shop-opts span { color: inherit; font-weight: 600; }

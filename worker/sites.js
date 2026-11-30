@@ -451,7 +451,6 @@ async function serveMenu(env, slug, method) {
 // Built here from the owner's product list, like the online menu: every piece of text is escaped, Buy links are
 // checked again (https only), and only photos copied for this shop are shown. Photos live in R2 ("shop/<name>/<id>.jpg",
 // the 400 px previews Build already makes); without the SHOP_PHOTOS binding the page simply shows no photos.
-const BUY_OK = /^https:\/\/[^\s<>"'`]+$/;
 async function publicShop(env, slug) {
   try {
     const m = await rpc(env, 'public_shop', { p_slug: slug });
@@ -526,21 +525,55 @@ async function serveShopLogo(env, slug, method) {
     headers: { 'Content-Type': 'image/png', 'Content-Length': String(bytes.length), 'Cache-Control': 'public, max-age=60', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' },
   });
 }
+// Links an owner may give (041): a web page (https), an email (mailto:) or a phone number (tel:). Checked again here.
+const SHOP_LINK = /^(https:\/\/[^\s<>"'`]+|mailto:[^\s<>"'`@]+@[^\s<>"'`@]+|tel:\+?[0-9 ().-]{7,20})$/;
+const SHOP_BUTTONS = ['Buy', 'Order', 'Book', 'Get a quote', 'Contact us'];
+const shopLink = (v) => { const t = String(v || '').trim(); return t.length <= 500 && SHOP_LINK.test(t) ? t : ''; };
+// The item's options: the ones the owner named (041), or the older Sizes/Colors lists (039).
+function shopOptions(it) {
+  const vals = (a) => (Array.isArray(a) ? a : []).map((x) => String(x || '').trim().slice(0, 24)).filter(Boolean).slice(0, 16);
+  let opts = (Array.isArray(it.options) ? it.options : []).slice(0, 2).map((o) => ({ label: String((o && o.label) || '').trim().slice(0, 24), values: vals(o && o.values) }));
+  if (!opts.length) opts = [{ label: 'Size', values: vals(it.sizes) }, { label: 'Color', values: vals(it.colors) }];
+  return opts.filter((o) => o.label && o.values.length);
+}
 // Google's product data: only prices that are plain US dollar amounts ("$24", "24.50") become an offer.
 function shopData(d, url, items) {
+  const page = shopLink(d.link);
   const list = items.slice(0, 100).map(({ it }, i) => {
     const p = { '@type': 'Product', name: String(it.name).slice(0, 80) };
     if (String(it.desc || '').trim()) p.description = String(it.desc).slice(0, 400);
     const m = String(it.price || '').trim().match(/^\$?\s?(\d{1,6}(?:\.\d{1,2})?)$/);
-    if (m) p.offers = { '@type': 'Offer', price: m[1], priceCurrency: 'USD', availability: it.sold ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock', ...(BUY_OK.test(String(it.buy || '').trim()) ? { url: String(it.buy).trim() } : {}) };
+    const link = shopLink(it.buy) || page;
+    if (m) p.offers = { '@type': 'Offer', price: m[1], priceCurrency: 'USD', availability: it.sold ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock', ...(link.startsWith('https://') ? { url: link } : {}) };
     return { '@type': 'ListItem', position: i + 1, item: p };
   });
   return { '@context': 'https://schema.org', '@type': 'ItemList', name: String(d.name || 'Shop').slice(0, 60), url, itemListElement: list };
 }
+// Lightens a color until it reads on a dark background (WCAG contrast >= 4.5 against #17121B), for the dark look.
+function lightenForDark(hex) {
+  let [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const lum = (x) => { const v = x / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const L = () => 0.2126 * lum(r) + 0.7152 * lum(g) + 0.0722 * lum(b);
+  for (let i = 0; i < 30 && (L() + 0.05) / 0.0567 < 4.5; i++) { r = Math.round(r + (255 - r) * 0.15); g = Math.round(g + (255 - g) * 0.15); b = Math.round(b + (255 - b) * 0.15); }
+  return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+// White or dark text on the button, whichever reads better.
+function onColor(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return (1.05 / (L + 0.05)) >= ((L + 0.05) / 0.05) ? '#FFFFFF' : '#17121B';
+}
 function shopPage(m, photos, slug) {
   const d = m.data;
+  const look = d.look && typeof d.look === 'object' ? d.look : {};
+  const dark = look.bg === 'dark';
+  const list = look.layout === 'list';
+  const ratio = look.shape === 'tall' ? '4/5' : look.shape === 'wide' ? '4/3' : '1';
   const colors = Array.isArray(m.colors) ? m.colors.filter((c) => /^#[0-9a-fA-F]{6}$/.test(c)) : [];
-  const ac = colors[0] ? darkenForLight(colors[0]) : '#221A26';
+  const chosen = /^#[0-9a-fA-F]{6}$/.test(look.accent || '') ? look.accent : colors[0] || (dark ? '#E8D9EF' : '#221A26');
+  const ac = dark ? lightenForDark(chosen) : darkenForLight(chosen);
+  const button = SHOP_BUTTONS.includes(d.button) ? d.button : 'Buy';
+  const pageLink = shopLink(d.link);
   const title = txt(d.name, 60) || 'Shop';
   const logo = typeof m.logo === 'string' && m.logo.startsWith('data:image/png;base64,') ? `<img class="logo" src="/shop-logo.png" alt="">` : '';
   const cats = (Array.isArray(d.categories) ? d.categories : []).slice(0, 20)
@@ -548,26 +581,31 @@ function shopPage(m, photos, slug) {
     .filter((c) => c.items.length);
   const all = cats.flatMap((c) => c.items.map((it) => ({ it })));
   const pics = (it) => (Array.isArray(it.photos) ? it.photos : []).filter((id) => typeof id === 'string' && UUID.test(id) && photos.has(id)).slice(0, 3);
-  const list = (label, v) => (Array.isArray(v) && v.length ? `<p class="op"><span>${label}:</span> ${v.slice(0, 16).map((x) => txt(x, 24)).filter(Boolean).join(', ')}</p>` : '');
   const card = (it) => {
     const ph = pics(it);
     const name = txt(it.name, 80);
     const imgs = ph.length
-      ? `<div class="ph${ph.length > 1 ? ' many' : ''}">${ph.map((id, i) => `<img src="/shop-photos/${id}.jpg" alt="${i ? name + ', photo ' + (i + 1) : name}" loading="lazy" decoding="async" width="400" height="400">`).join('')}</div>${ph.length > 1 ? `<p class="hint">${ph.length} photos, swipe to see more</p>` : ''}`
+      ? `<div class="ph${ph.length > 1 ? ' many' : ''}">${ph.map((id, i) => `<img src="/shop-photos/${id}.jpg" alt="${i ? name + ', photo ' + (i + 1) : name}" loading="lazy" decoding="async" width="400" height="400">`).join('')}</div>${ph.length > 1 && !list ? `<p class="hint">${ph.length} photos, swipe to see more</p>` : ''}`
       : '';
-    const buy = String(it.buy || '').trim();
-    const action = it.sold ? '<p class="sold">Sold out</p>' : BUY_OK.test(buy) && buy.length <= 500 ? `<a class="buy" href="${esc(buy)}" target="_blank" rel="noopener nofollow">Buy</a>` : '';
-    return `<li class="card${it.sold ? ' is-sold' : ''}">${imgs}<div class="bd"><h3>${name}</h3>${String(it.price || '').trim() ? `<p class="pr">${txt(it.price, 24)}</p>` : ''}${String(it.desc || '').trim() ? `<p class="ds">${txt(it.desc, 400)}</p>` : ''}${list('Sizes', it.sizes)}${list('Colors', it.colors)}${action}</div></li>`;
+    const link = shopLink(it.buy) || pageLink;
+    const web = link.startsWith('https://');
+    const action = it.sold ? '<p class="sold">Sold out</p>'
+      : link ? `<a class="buy" href="${esc(link)}"${web ? ' target="_blank" rel="noopener nofollow"' : ''}>${esc(button)}</a>` : '';
+    const opts = shopOptions(it).map((o) => `<p class="op"><span>${esc(o.label)}:</span> ${o.values.map((x) => esc(x)).join(', ')}</p>`).join('');
+    return `<li class="card${it.sold ? ' is-sold' : ''}">${imgs}<div class="bd"><h3>${name}</h3>${String(it.price || '').trim() ? `<p class="pr">${txt(it.price, 24)}</p>` : ''}${String(it.desc || '').trim() ? `<p class="ds">${txt(it.desc, 400)}</p>` : ''}${opts}${action}</div></li>`;
   };
   const tabs = cats.length > 1 ? `<nav class="tabs" aria-label="Categories">${cats.map((c) => `<a href="#c${c.ci}">${c.name || 'Products'}</a>`).join('')}</nav>` : '';
   const body = cats.map((c) => `<section id="c${c.ci}"><h2>${c.name || 'Products'}</h2><ul class="grid">${c.items.slice(0, 100).map(card).join('')}</ul></section>`).join('');
   const url = `https://${slug}.${ROOT}/shop`;
+  const pal = dark
+    ? '--bg:#17121B;--ink:#F3EEF5;--mu:#B9ADC0;--line:#3A2F42;--card:#221B28;--ph:#2C2433;color-scheme:dark'
+    : '--bg:#FBF8F2;--ink:#221A26;--mu:#5E4D63;--line:#E6DEE8;--card:#FFFFFF;--ph:#EFE9F1;color-scheme:light';
   return { all, html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title}</title><meta name="description" content="${txt(d.intro, 160) || title}"><link rel="canonical" href="${esc(url)}">
 <style>
-:root{--ac:${ac};--ink:#221A26;--mu:#5E4D63;--line:#E6DEE8;color-scheme:light}
+:root{--ac:${ac};--on:${onColor(ac)};${pal}}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
-body{margin:0;background:#FBF8F2;color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:1100px;margin:0 auto;padding:20px 16px 40px}
 .top{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .top a.home{color:var(--mu);font-size:14px;text-decoration:none;margin-left:auto;min-height:44px;display:inline-flex;align-items:center}
@@ -575,24 +613,29 @@ main{max-width:1100px;margin:0 auto;padding:20px 16px 40px}
 h1{margin:14px 0 0;font-size:clamp(28px,6vw,44px);line-height:1.1;letter-spacing:-.01em}
 .in{margin:6px 0 0;color:var(--mu);max-width:40rem}
 .tabs{display:flex;gap:8px;overflow-x:auto;margin:20px -16px 0;padding:0 16px 4px;scrollbar-width:none}
-.tabs a{flex:none;padding:9px 16px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--ink);text-decoration:none;font-weight:600;font-size:14px;min-height:44px;display:inline-flex;align-items:center}
+.tabs a{flex:none;padding:9px 16px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);text-decoration:none;font-weight:600;font-size:14px;min-height:44px;display:inline-flex;align-items:center}
 section{margin-top:28px;scroll-margin-top:12px}
 h2{margin:0 0 12px;font-size:14px;letter-spacing:.12em;text-transform:uppercase;color:var(--mu)}
 .grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px}
 @media(min-width:700px){.grid{grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:18px}}
-.card{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
-.ph{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;background:#EFE9F1}
-.ph img{flex:none;width:100%;height:auto;aspect-ratio:1;object-fit:cover;scroll-snap-align:start;display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+.ph{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;background:var(--ph)}
+.ph img{flex:none;width:100%;height:auto;aspect-ratio:${ratio};object-fit:cover;scroll-snap-align:start;display:block}
 .is-sold .ph img{opacity:.55}
 .hint{margin:4px 12px 0;font-size:12px;color:var(--mu)}
-.bd{padding:10px 12px 14px;display:flex;flex-direction:column;gap:4px;flex:1}
+.bd{padding:10px 12px 14px;display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
 h3{margin:0;font-size:16px;line-height:1.3;overflow-wrap:anywhere}
 .pr{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
-.ds,.op{margin:0;font-size:14px;color:var(--mu);overflow-wrap:anywhere}.op span{color:var(--ink)}
-.buy{margin-top:auto;align-self:flex-start;padding:10px 20px;border-radius:999px;background:var(--ac);color:#fff;font-weight:700;text-decoration:none;min-height:44px;display:inline-flex;align-items:center}
+.ds,.op{margin:0;font-size:14px;color:var(--mu);overflow-wrap:anywhere}.op span{color:var(--ink);font-weight:600}
+.buy{margin-top:auto;align-self:flex-start;padding:10px 20px;border-radius:999px;background:var(--ac);color:var(--on);font-weight:700;text-decoration:none;min-height:44px;display:inline-flex;align-items:center}
 .buy:focus-visible,.tabs a:focus-visible,.home:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
-.sold{margin:auto 0 0;font-weight:700;color:#9A2E4A}
+.sold{margin:auto 0 0;font-weight:700;color:${dark ? '#FF9CB5' : '#9A2E4A'}}
 .empty{margin-top:24px;color:var(--mu)}
+${list ? `.grid{grid-template-columns:minmax(0,1fr)!important;gap:10px!important}
+.card{flex-direction:row;align-items:stretch}
+.ph{flex:none;width:112px;overflow:hidden}.ph img{aspect-ratio:1;height:100%;min-height:112px}
+.ph.many img:not(:first-child){display:none}
+@media(min-width:700px){.ph{width:150px}.ph img{min-height:150px}}` : ''}
 </style></head><body><main>
 <header><div class="top">${logo}<a class="home" href="/">← Home</a></div><h1>${title}</h1>${String(d.intro || '').trim() ? `<p class="in">${txt(d.intro, 160)}</p>` : ''}</header>
 ${tabs}${body || '<p class="empty">Products are being updated. Please check back soon.</p>'}
