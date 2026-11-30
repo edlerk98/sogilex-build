@@ -142,7 +142,7 @@ function notConnected(host) {
 // ---------- Sogilex's own demo sites (made-up businesses) ----------
 // Shown as examples (sogilex.com/examples/). Visitors see a thin "example" banner; Google is told not to list them; the
 // parts still waiting for real details are left out, never filled with made-up reviews. Only these names are touched.
-const DEMO_SLUGS = new Set(['evergreenlawn']);
+const DEMO_SLUGS = new Set(['evergreenlawn', 'cigars101']);
 const DEMO_BLANK = /\[[A-Z][A-Z0-9 /&'-]{1,40}\]/;
 async function demoize(html) {
   // Menu slots (<li>) holding a link to #reviews, found by reading the page once, so the whole slot goes, not just the link.
@@ -839,8 +839,10 @@ async function serveShop(env, slug, method) {
   // With a published website: the Shop page wears the website (its header, fonts, colors and footer).
   const site = await env.SITES.get('site:' + slug);
   if (site && /<main[\s>]/i.test(site)) {
-    const out = await matchedShop(env, slug, m, photos, site);
-    return new Response(method === 'HEAD' ? null : out, { headers: { ...SITE_HEADERS, 'Cache-Control': 'public, max-age=60' } });
+    let out = await matchedShop(env, slug, m, photos, site);
+    const demo = DEMO_SLUGS.has(slug);
+    if (demo) out = await demoize(out);
+    return new Response(method === 'HEAD' ? null : out, { headers: { ...SITE_HEADERS, 'Cache-Control': 'public, max-age=60', ...(demo ? { 'X-Robots-Tag': 'noindex' } : {}) } });
   }
   const { html, all } = shopPage(m, photos, slug);
   let out = await prepare(html, slug, false);
