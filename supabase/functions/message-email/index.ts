@@ -153,7 +153,7 @@ async function message(req: Request, id: number) {
   return json(req, { sent: true });
 }
 
-// A "free sample menu" request from the sogilex.com homepage: emailed to Sogilex itself, Reply-To the restaurant.
+// A free sample request from the sogilex.com homepage (any kind of business): emailed to Sogilex itself, Reply-To the person.
 const SAMPLE_TO = "hello@sogilex.com";
 async function sample(req: Request, id: number) {
   if (!Number.isSafeInteger(id) || id <= 0) return json(req, { error: "bad id" }, 400);
@@ -162,7 +162,7 @@ async function sample(req: Request, id: number) {
     .eq("id", id).is("emailed_at", null).gt("created_at", since).select("restaurant, name, email, phone, note");
   const r = claimed && claimed[0];
   if (!r) return json(req, { sent: false });
-  const rows: [string, string][] = [["Restaurant", r.restaurant], ["Name", r.name], ["Email", r.email], ["Phone", r.phone ?? ""], ["Note", r.note ?? ""]];
+  const rows: [string, string][] = [["Business", r.restaurant], ["Name", r.name], ["Email", r.email], ["Phone", r.phone ?? ""], ["Note", r.note ?? ""]];
   const filled = rows.filter(([, v]) => String(v).trim());
   const text = `New free sample request from sogilex.com:\n\n${filled.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\nReply to this email to answer ${r.name}.\n`;
   const html = wrap(`<p style="color:#5e4d63">New free sample request from <b>sogilex.com</b></p>` +

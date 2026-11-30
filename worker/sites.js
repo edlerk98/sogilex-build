@@ -60,6 +60,7 @@ export default {
     if (mphoto && (req.method === 'GET' || req.method === 'HEAD')) return servePhoto(env, slug, mphoto[1], req.method, 'mphoto');
     const photo = url.pathname.match(/^\/photos\/([0-9a-f-]{36})\.jpg$/);
     if (photo && (req.method === 'GET' || req.method === 'HEAD')) return (await siteLive(env, slug)) ? servePhoto(env, slug, photo[1], req.method) : offline();
+    if (url.pathname === '/robots.txt' && DEMO_SLUGS.has(slug)) return new Response('User-agent: *\nDisallow: /\n', { headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'public, max-age=3600' } });
     if (url.pathname === '/robots.txt') return new Response(`User-agent: *\nAllow: /\nSitemap: ${url.origin}/sitemap.xml\n`, { headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'public, max-age=3600' } });
     if (url.pathname === '/sitemap.xml' && (req.method === 'GET' || req.method === 'HEAD')) return sitemap(env, slug, url, req.method);
     if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('Method not allowed', { status: 405 });
@@ -72,10 +73,38 @@ export default {
     }
     // The owner's plan must include publishing (034). Not live: "not available" (the site is kept, not deleted).
     if (!(await siteLive(env, slug))) return offline();
+    if (DEMO_SLUGS.has(slug)) {
+      const headers = { ...SITE_HEADERS, 'X-Robots-Tag': 'noindex' };
+      if (req.method === 'HEAD') return new Response(null, { headers });
+      return new Response(await demoize(await withExtras(html, await siteExtras(env, slug))), { headers });
+    }
     if (req.method === 'HEAD') return new Response(null, { headers: SITE_HEADERS });
     return new Response(await withExtras(html, await siteExtras(env, slug)), { headers: SITE_HEADERS });
   },
 };
+
+// ---------- Sogilex's own demo sites (made-up businesses) ----------
+// Shown as examples (sogilex.com/examples/). Visitors see a thin "example" banner; Google is told not to list them; the
+// parts still waiting for real details are left out, never filled with made-up reviews. Only these names are touched.
+const DEMO_SLUGS = new Set(['evergreenlawn']);
+const DEMO_BLANK = /\[[A-Z][A-Z0-9 /&'-]{1,40}\]/;
+async function demoize(html) {
+  // Menu slots (<li>) holding a link to #reviews, found by reading the page once, so the whole slot goes, not just the link.
+  const lis = html.split(/<li[\s>]/i).slice(1);
+  const drop = new Set(lis.map((li, i) => (/href\s*=\s*["']?\/?#reviews["'\s>]/i.test(li.split(/<\/li>/i)[0]) ? i : -1)).filter((i) => i >= 0));
+  let li = 0;
+  const banner = `<div style="all:initial;display:block;padding:9px 16px;text-align:center;font:13px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif;background:#120A18;color:#F7EFF3">Example website made with <a href="https://sogilex.com/" style="color:#FF9A4D">Sogilex</a>. Not a real business.</div>`;
+  return new HTMLRewriter()
+    .on('head', { element(el) { el.append('<meta name="robots" content="noindex">', { html: true }); } })
+    .on('body', { element(el) { el.prepend(banner, { html: true }); } })
+    // The reviews section is all placeholders until real reviews exist: leave it out, with its menu link.
+    .on('[id="reviews"]', { element(el) { el.remove(); } })
+    .on('li', { element(el) { if (drop.has(li++)) el.remove(); } })
+    .on('a[href="#reviews"], a[href="/#reviews"]', { element(el) { el.remove(); } })
+    // Any other [PLACEHOLDER] text (like "[INSURANCE / LICENSING DETAILS]") goes too.
+    .on('*', { text(t) { if (DEMO_BLANK.test(t.text)) t.replace(t.text.replace(new RegExp(DEMO_BLANK.source, 'g'), ''), { html: false }); } })
+    .transform(new Response(html, { headers: { 'Content-Type': 'text/html' } })).text();
+}
 
 // ---------- the site's Menu and Shop pages, on its home page ----------
 // When the owner's online menu or Shop page is online, the website links to it by itself: a "Menu" / "Shop" link in
@@ -988,14 +1017,21 @@ async function sitemap(env, slug, url, method) {
 
 async function prepare(html, slug, hasLogo, og) {
   const footer = `<div style="all:initial;display:block;padding:14px 16px;text-align:center;font:13px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif;background:#120A18;color:#BBA9C2">Made with <a href="https://sogilex.com/" style="color:#FF9A4D">Sogilex</a> · <a href="mailto:hello@sogilex.com?subject=${encodeURIComponent('Report: ' + slug + '.' + ROOT)}" style="color:#BBA9C2">Report this site</a></div>`;
+  let imgs = 0;
   const trap = '<div style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden" aria-hidden="true"><label>Leave this empty<input type="text" name="_hp" tabindex="-1" autocomplete="off"></label></div>';
   const rewriter = new HTMLRewriter()
     .on(ACTIVE, { element(el) { el.remove(); } })
     // The owner's logo: Build writes src="sogilex:logo"; it points at /logo.png (copied at publish), or goes away.
     .on('img', { element(el) {
-      if (el.getAttribute('src') !== 'sogilex:logo') return;
-      if (hasLogo) el.setAttribute('src', '/logo.png');
-      else el.remove();
+      if (el.getAttribute('src') === 'sogilex:logo') {
+        if (hasLogo) el.setAttribute('src', '/logo.png');
+        else el.remove();
+        return;
+      }
+      // Photos further down load when a visitor scrolls to them (faster on phones). The first two stay eager: they're
+      // usually the top of the page. A page that set its own loading choice keeps it.
+      imgs++;
+      if (imgs > 2 && !el.hasAttribute('loading')) { el.setAttribute('loading', 'lazy'); if (!el.hasAttribute('decoding')) el.setAttribute('decoding', 'async'); }
     } })
     .on('*', {
       element(el) {
