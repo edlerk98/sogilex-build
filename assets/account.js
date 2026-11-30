@@ -166,7 +166,7 @@
       h('div', { class: 'acct-logo' }, kit && kit.logo ? h('img', { src: kit.logo, alt: 'Your logo' }) : h('span', { class: 'muted', text: 'No logo yet' })),
       h('div', { class: 'stack acct-brand-text' },
         h('p', { class: 'acct-note', text: kit && kit.logo ? 'Your logo is shared by every tool: websites, menus, flyers, posts and invoices.' : 'Add your logo once and every tool uses it.' }),
-        h('p', { class: 'acct-note', text: n === null ? "Couldn't count your photos." : `${n} photo${n === 1 ? '' : 's'} in your library (up to 60). Upload or remove them in Build, under "Your photos".` }),
+        h('p', { class: 'acct-note', text: n === null ? "Couldn't count your photos." : `${n} photo${n === 1 ? '' : 's'} in your library (up to 200). Upload or remove them in Build, under "Your photos".` }),
         h('a', { class: 'btn btn-secondary acct-open', href: '../#photos-field', text: 'Manage in Build' }))));
   }
 

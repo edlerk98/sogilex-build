@@ -117,8 +117,30 @@
       if (error) throw error;
       online.slug = data.slug;
       onlineSay('Up to date. Changes show online within a minute.');
+      syncPhotos();
       return true;
     } catch (e) { onlineSay((e && e.message) || "Couldn't update your Shop page. Check your connection.", true); UP(e && e.message); return false; }
+  }
+  // The Shop page's photos are copied by the publishing service (api.sogilex.net) with the owner's sign-in: only when
+  // the photos used change, and in rounds (at most 45 new photos a call; it answers more: true until done).
+  let syncedPhotos = null;
+  async function syncPhotos() {
+    const key = online.slug + '|' + clean().categories.flatMap((c) => c.items.flatMap((it) => it.photos)).join(',');
+    if (key === syncedPhotos) return;
+    try {
+      const s = await session();
+      if (!s) return;
+      for (let round = 0; round < 8; round++) {
+        const res = await fetch('https://api.sogilex.net/shop-photos', {
+          method: 'POST', headers: { Authorization: `Bearer ${s.access_token}`, 'Content-Type': 'application/json' }, body: '{}',
+          signal: AbortSignal.timeout(30000),
+        });
+        if (!res.ok) return;
+        const j = await res.json();
+        if (!j.more) break;
+      }
+      syncedPhotos = key;
+    } catch { /* tried again on the next save */ }
   }
   // What goes online: empty items and empty categories are left out; text trimmed.
   function clean() {
@@ -233,7 +255,7 @@
     if (uid && photoBoxEl) {
       wrap.append(h('div', { class: 'mgroup' },
         h('h3', { text: 'Your photos' }),
-        h('p', { class: 'mhint', text: 'The same photo library your website and menu use (up to 60 photos). Add them here, then pick up to 3 for each item.' }),
+        h('p', { class: 'mhint', text: 'The same photo library your website and menu use (up to 200 photos). Add them here, then pick up to 3 for each item.' }),
         photoBoxEl));
     }
     shop.categories.forEach((c, ci) => wrap.append(categoryEditor(c, ci)));
