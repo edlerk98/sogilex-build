@@ -59,7 +59,11 @@
     <div id="editor" hidden>
       <div class="shop-bar" id="shop-bar">
         <div class="shop-bar-in">
-          <span class="shop-bar-h">Your Shop page</span>
+          <span class="shop-bar-h">Your Shop</span>
+          <div class="seg" role="group" aria-label="What to show">
+            <button type="button" data-view="page" aria-pressed="true">Shop page</button>
+            <button type="button" data-view="site" aria-pressed="false">On your website</button>
+          </div>
           <span class="shop-state" id="save-state" aria-live="polite"></span>
           <span class="shop-live" id="shop-live" hidden></span>
           <div class="shop-bar-actions">
@@ -69,10 +73,18 @@
         </div>
       </div>
       <div class="shop-tip" id="shop-tip">
-        <span><b>This is your Shop page, exactly as customers will see it.</b> Tap any item to change it, or tap "+ Add item". Tap the title to rename the page.</span>
+        <span><b>This is your Shop page, exactly as customers will see it.</b> Tap any item to change it, or tap "+ Add item". Tap the title to rename the page. Press <b>On your website</b> to see your items on your own website.</span>
         <button class="btn btn-secondary small" type="button" id="tip-x">Got it</button>
       </div>
       <section class="shop" id="shop" aria-label="Your Shop page, as customers see it"></section>
+      <section class="site-view" id="site-view" aria-label="Your items on your website" hidden>
+        <p class="site-note" id="site-note"></p>
+        <div class="site-tools" id="site-tools" hidden>
+          <div class="seg" role="group" aria-label="Screen size"><button type="button" data-size="computer" aria-pressed="true">Computer</button><button type="button" data-size="phone" aria-pressed="false">Phone</button></div>
+          <div class="seg" role="group" aria-label="Where to look"><button type="button" data-spot="items" aria-pressed="true">Your items</button><button type="button" data-spot="top" aria-pressed="false">Menu bar</button></div>
+        </div>
+        <div class="site-stage"><iframe id="site-frame" title="Your website with your Shop added" sandbox="allow-same-origin" loading="lazy" hidden></iframe></div>
+      </section>
     </div>
   </section>
 </main>
