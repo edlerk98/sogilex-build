@@ -72,9 +72,114 @@ export default {
     }
     // The owner's plan must include publishing (034). Not live: "not available" (the site is kept, not deleted).
     if (!(await siteLive(env, slug))) return offline();
-    return new Response(req.method === 'HEAD' ? null : html, { headers: SITE_HEADERS });
+    if (req.method === 'HEAD') return new Response(null, { headers: SITE_HEADERS });
+    return new Response(await withExtras(html, await siteExtras(env, slug)), { headers: SITE_HEADERS });
   },
 };
+
+// ---------- the site's Menu and Shop pages, on its home page ----------
+// When the owner's online menu or Shop page is online, the website links to it by itself: a "Menu" / "Shop" link in
+// the site's own menu bar (styled by the site's own CSS), and up to 6 items from the Shop just before the Contact
+// section ("Featured items"; the owner can turn that off in Products, Look). Added here when the page is served, not
+// at publish, so it appears and goes away with the Shop page, and works on sites published before this existed.
+const EXTRAS_TTL = 60; // the Shop page says changes show within a minute
+async function siteExtras(env, slug) {
+  const key = new Request(`https://live.sogilex.internal/extras/${slug}`);
+  let cache = null;
+  try { cache = caches.default; const hit = await cache.match(key); if (hit) return await hit.json(); } catch { /* no cache here */ }
+  const [menu, shop] = await Promise.all([publicMenu(env, slug), publicShop(env, slug)]);
+  const out = { menu: !!menu, shop: null };
+  if (shop) {
+    const d = shop.data;
+    let photos = new Set();
+    try { photos = await shopPhotoIds(env, slug); } catch { /* shown without photos */ }
+    const items = [];
+    (Array.isArray(d.categories) ? d.categories : []).slice(0, 20).forEach((c, ci) => {
+      (Array.isArray(c && c.items) ? c.items : []).forEach((it) => {
+        if (!it || !String(it.name || '').trim()) return;
+        const photo = (Array.isArray(it.photos) ? it.photos : []).find((id) => typeof id === 'string' && UUID.test(id) && photos.has(id)) || null;
+        items.push({ ci, name: String(it.name).slice(0, 80), price: String(it.price || '').slice(0, 24), photo, sold: !!it.sold });
+      });
+    });
+    const look = d.look && typeof d.look === 'object' ? d.look : {};
+    // Up to 6 items that aren't sold out, in the owner's order. With 3 or more photos, only items with a photo (a
+    // card without one next to cards with one looks empty); otherwise all as text cards, with no photos at all.
+    const open = items.filter((it) => !it.sold);
+    const withPhoto = open.filter((it) => it.photo);
+    const pick = withPhoto.length >= 3 ? withPhoto.slice(0, 6) : open.slice(0, 6).map((it) => ({ ...it, photo: null }));
+    out.shop = { name: String(d.name || '').slice(0, 60), intro: String(d.intro || '').slice(0, 160), total: items.length,
+      feature: look.home !== 'hide', shape: look.shape === 'tall' ? '4/5' : look.shape === 'wide' ? '4/3' : '1', items: pick };
+  }
+  try { if (cache) await cache.put(key, new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json', 'Cache-Control': `max-age=${EXTRAS_TTL}` } })); } catch { /* fine */ }
+  return out;
+}
+const linksTo = (html, path) => new RegExp(`href\\s*=\\s*["']?(?:https?://[^"'\\s>/]+)?/${path}/?(?:["'#?\\s>])`, 'i').test(html);
+function featuredItems(sh) {
+  const title = txt(sh.name, 60) || 'Shop';
+  const cards = sh.items.map((it) => `<li><a href="/shop#c${it.ci}">${it.photo ? `<img src="/shop-photos/${it.photo}.jpg" alt="" loading="lazy" decoding="async" width="400" height="400">` : ''}<span class="sgx-n">${txt(it.name, 80)}</span>${it.price.trim() ? `<span class="sgx-p">${txt(it.price, 24)}</span>` : ''}</a></li>`).join('');
+  const more = sh.total > sh.items.length ? `See all ${sh.total} items` : 'Visit the shop';
+  return `<section class="sgx-shop" aria-labelledby="sgx-shop-h"><style>
+.sgx-shop{padding:56px 16px;color:inherit;font:inherit}
+.sgx-shop .sgx-in{max-width:1100px;margin:0 auto}
+.sgx-shop h2{margin:0}
+.sgx-shop .sgx-i{margin:8px 0 0;max-width:40rem;opacity:.85}
+.sgx-shop ul{list-style:none;margin:24px 0 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media(max-width:699px){.sgx-shop li:nth-child(n+5){display:none}}
+@media(min-width:700px){.sgx-shop ul{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}}
+.sgx-shop li{margin:0;padding:0;min-width:0}
+.sgx-shop li::before{content:none}
+.sgx-shop li a{display:flex;flex-direction:column;gap:4px;height:100%;color:inherit;text-decoration:none;border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:12px;overflow:hidden;padding-bottom:12px}
+.sgx-shop li a:hover .sgx-n{text-decoration:underline}
+.sgx-shop img{display:block;width:100%;height:auto;aspect-ratio:${sh.shape};object-fit:cover;margin:0 0 6px;max-width:none;border-radius:0}
+.sgx-shop .sgx-n{padding:0 12px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.sgx-shop li a:not(:has(img)) .sgx-n{padding-top:12px}
+.sgx-shop .sgx-p{padding:0 12px;opacity:.85;font-variant-numeric:tabular-nums}
+.sgx-shop .sgx-all{display:inline-flex;align-items:center;min-height:44px;margin-top:24px;padding:10px 22px;border:2px solid currentColor;border-radius:999px;color:inherit;font-weight:700;text-decoration:none}
+.sgx-shop a:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+</style><div class="sgx-in"><h2 id="sgx-shop-h">${title}</h2>${sh.intro.trim() ? `<p class="sgx-i">${txt(sh.intro, 160)}</p>` : ''}<ul>${cards}</ul><a class="sgx-all" href="/shop">${more} →</a></div></section>`;
+}
+async function withExtras(html, ex) {
+  const links = [];
+  if (ex.menu && !linksTo(html, 'menu')) links.push(['/menu', 'Menu']);
+  if (ex.shop && !linksTo(html, 'shop')) links.push(['/shop', 'Shop']);
+  const feature = ex.shop && ex.shop.feature && ex.shop.items.length ? featuredItems(ex.shop) : '';
+  if (!links.length && !feature) return html;
+  const rw = new HTMLRewriter();
+  if (links.length) {
+    // Where in the first menu bar: just before its Contact / Reserve-style button (a link to #contact, or one with
+    // "cta" or "btn" in its class), found by reading the menu bar once; otherwise at its end.
+    const nav = (html.match(/<nav[\s>][\s\S]*?<\/nav>/i) || [''])[0];
+    const lis = nav.split(/<li[\s>]/i).slice(1);
+    const target = lis.findIndex((li) => /href\s*=\s*["']?#contact|class\s*=\s*["'][^"']*\b(cta|btn|button)/i.test(li));
+    const asLi = links.map(([h, t]) => `<li><a href="${h}">${t}</a></li>`).join('');
+    const asA = links.map(([h, t]) => `<a href="${h}">${t}</a>`).join('');
+    let navs = 0; let inFirst = false; let li = 0; let done = false; let ulSeen = false;
+    rw.on('nav', { element(el) {
+      navs++; if (navs !== 1) return;
+      inFirst = true;
+      el.onEndTag((end) => { inFirst = false; if (!done) { done = true; end.before(lis.length ? asLi : asA, { html: true }); } });
+    } })
+      .on('nav li', { element(el) {
+        if (!inFirst || done) return;
+        if (li === target) { done = true; el.before(asLi, { html: true }); }
+        li++;
+      } })
+      .on('nav ul', { element(el) {
+        // The menu bar's own list (the first one), not a drop-down list inside it.
+        if (!inFirst || done || target >= 0 || ulSeen) return;
+        ulSeen = true;
+        el.onEndTag((end) => { if (!done) { done = true; end.before(asLi, { html: true }); } });
+      } });
+  }
+  if (feature) {
+    let placed = false;
+    const put = (el) => { if (!placed) { placed = true; el.before(feature, { html: true }); } };
+    rw.on('[id="contact"]', { element: put })
+      .on('main', { element(el) { el.onEndTag((end) => { if (!placed) { placed = true; end.before(feature, { html: true }); } }); } })
+      .on('div[style^="all:initial;display:block;padding:14px 16px"]', { element: put });
+  }
+  return rw.transform(new Response(html, { headers: { 'Content-Type': 'text/html' } })).text();
+}
 
 // ---------- is this site live? (034) ----------
 // A published site is shown only while its owner's plan includes publishing (site_live in the database). When a plan
