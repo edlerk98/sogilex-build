@@ -32,7 +32,7 @@
   let logoColor = null;
   let logoData = null;  // the business's logo (data: URL), for the website preview
   let siteHtml = null;  // the published website (042 my_site_html), for "On your website"
-  let view = 'page';    // 'page' = the Shop page; 'site' = the items on their own website
+  let view = 'page';    // 'page' = edit; 'shop' = the Shop page as customers see it; 'site' = the home page with the Shop added
   let shop = null;
   const blankShop = () => ({ name: '', intro: '', button: 'Buy', link: '', look: { accent: 'logo', bg: 'light', layout: 'grid', shape: 'square', home: 'show' }, categories: [] });
   function normalize(d) {
@@ -108,7 +108,7 @@
         <div class="grid">${c.items.map((it) => card(c, it)).join('')}
           <button class="add-card" type="button" data-add="${c.id}"${itemCount() >= MAX_ITEMS ? ' disabled' : ''}>${itemCount() >= MAX_ITEMS ? '100 items is the most for now' : '+ Add item'}</button></div></section>`).join('')}`;
     paintBar();
-    if (view === 'site') paintSite();
+    if (view !== 'page') paintSite();
   }
 
 
@@ -147,8 +147,8 @@
   function setView(v) {
     view = v;
     document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
-    $('shop').hidden = v !== 'page'; $('site-view').hidden = v !== 'site';
-    if (v === 'site') paintSite();
+    $('shop').hidden = v !== 'page'; $('site-view').hidden = v === 'page';
+    if (v !== 'page') paintSite();
   }
   function featuredFor() {
     const open = shop.categories.flatMap((c, ci) => c.items.filter((it) => !it.sold).map((it) => ({ ci, it })));
@@ -172,6 +172,48 @@
 .sgx-shop .sgx-all{display:inline-flex;align-items:center;min-height:44px;margin-top:24px;padding:10px 22px;border:2px solid currentColor;border-radius:999px;color:inherit;font-weight:700;text-decoration:none}
 </style><div class="sgx-in"><h2 id="sgx-shop-h">${esc(shop.name || 'Shop')}</h2>${shop.intro ? `<p class="sgx-i">${esc(shop.intro)}</p>` : ''}<ul>${cards}</ul><a class="sgx-all" href="#">${total > pick.length ? `See all ${total} items` : 'Visit the shop'} →</a></div></section>`;
   }
+  // The Shop page as the Worker serves it when there's a website (worker/sites.js, matchedContent): the website's
+  // header, fonts, colors and footer, with the products in place of the home page's sections.
+  function shopMain() {
+    const ratio = shop.look.shape === 'tall' ? '4/5' : shop.look.shape === 'wide' ? '4/3' : '1';
+    const list = shop.look.layout === 'list';
+    const cats = shop.categories.map((c, ci) => ({ ci, c })).filter(({ c }) => c.items.length);
+    const pics = (it) => it.photos.filter((id) => links[id]).slice(0, 3);
+    const card = (it, others) => {
+      const ph = pics(it);
+      const imgs = !ph.length && others ? `<div class="sgx-ph sgx-noph" aria-hidden="true">${esc(it.name.trim().charAt(0).toUpperCase())}</div>` : ph.length ? `<div class="sgx-ph">${ph.map((id) => `<img src="${esc(links[id])}" alt="">`).join('')}</div>${ph.length > 1 ? `<p class="sgx-hint">${ph.length} photos, swipe to see more</p>` : ''}` : '';
+      const link = it.buy || shop.link;
+      const action = it.sold ? '<p class="sgx-sold">Sold out</p>' : link && LINK_OK.test(link) ? `<a class="sgx-buy" href="#">${esc(shop.button)}</a>` : '';
+      const opts = it.options.map((o) => `<p class="sgx-op"><b>${esc(o.label)}:</b> ${esc(o.values.join(', '))}</p>`).join('');
+      return `<li class="sgx-card${it.sold ? ' sgx-sold-card' : ''}">${imgs}<div class="sgx-bd"><h3>${esc(it.name)}</h3>${it.price ? `<p class="sgx-pr">${esc(it.price)}</p>` : ''}${it.desc ? `<p class="sgx-ds">${esc(it.desc)}</p>` : ''}${opts}${action}</div></li>`;
+    };
+    const css = `<style>
+.sgx-page{padding:48px 16px 72px;color:inherit;font:inherit}.sgx-page .sgx-in{max-width:1100px;margin:0 auto}.sgx-page h1{margin:0}
+.sgx-page .sgx-intro{margin:10px 0 0;max-width:40rem;opacity:.85}
+.sgx-page .sgx-tabs{display:flex;gap:8px;overflow-x:auto;margin:24px 0 0;padding:0 0 4px;scrollbar-width:none}
+.sgx-page .sgx-tabs a{flex:none;min-height:44px;display:inline-flex;align-items:center;padding:0 16px;border:1px solid color-mix(in srgb,currentColor 30%,transparent);border-radius:999px;color:inherit;text-decoration:none;font-weight:600}
+.sgx-page .sgx-cat{margin:40px 0 0;padding:0}.sgx-page .sgx-cat h2{margin:0 0 16px}
+.sgx-page .sgx-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media(min-width:700px){.sgx-page .sgx-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}}
+.sgx-page .sgx-card{display:flex;flex-direction:column;margin:0;padding:0;min-width:0;border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:12px;overflow:hidden}
+.sgx-page .sgx-card::before{content:none}
+.sgx-page .sgx-ph{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.sgx-page .sgx-ph img{flex:none;display:block;width:100%;height:auto;max-width:none;margin:0;border-radius:0;aspect-ratio:${ratio};object-fit:cover;scroll-snap-align:start}
+.sgx-page .sgx-sold-card .sgx-ph img{opacity:.55}
+.sgx-page .sgx-noph{aspect-ratio:${ratio};align-items:center;justify-content:center;background:color-mix(in srgb,currentColor 7%,transparent);font-size:2.6em;font-weight:700;opacity:.55}
+.sgx-page .sgx-hint{margin:6px 12px 0;font-size:.8em;opacity:.7}
+.sgx-page .sgx-bd{flex:1;display:flex;flex-direction:column;gap:4px;padding:12px 12px 14px;min-width:0}
+.sgx-page .sgx-bd h3{margin:0;font-size:1.05em;line-height:1.3;overflow-wrap:anywhere}
+.sgx-page .sgx-pr{margin:0;font-weight:700}.sgx-page .sgx-ds,.sgx-page .sgx-op{margin:0;font-size:.92em;opacity:.8;overflow-wrap:anywhere}
+.sgx-page .sgx-buy{margin-top:auto;align-self:flex-start;min-height:44px;display:inline-flex;align-items:center;padding:0 20px;border:2px solid currentColor;border-radius:999px;color:inherit;font-weight:700;text-decoration:none}
+.sgx-page .sgx-sold{margin:auto 0 0;font-weight:700;opacity:.75}
+${list ? `.sgx-page .sgx-grid{grid-template-columns:minmax(0,1fr)!important;gap:12px!important}.sgx-page .sgx-card{flex-direction:row}
+.sgx-page .sgx-ph{flex:none;width:120px;overflow:hidden}.sgx-page .sgx-ph img{aspect-ratio:1;height:100%;min-height:120px}.sgx-page .sgx-ph img:not(:first-child){display:none}.sgx-page .sgx-hint{display:none}` : ''}
+</style>`;
+    const tabs = cats.length > 1 ? `<nav class="sgx-tabs">${cats.map(({ c }) => `<a href="#">${esc(c.name || 'Products')}</a>`).join('')}</nav>` : '';
+    const body = cats.map(({ c }) => `<section class="sgx-cat">${cats.length > 1 || c.name ? `<h2>${esc(c.name || 'Products')}</h2>` : ''}<ul class="sgx-grid">${c.items.map((it) => card(it, !list && c.items.some((x) => pics(x).length))).join('')}</ul></section>`).join('');
+    return `<section class="sgx-page" id="sgx-page">${css}<div class="sgx-in"><h1>${esc(shop.name || 'Shop')}</h1>${shop.intro ? `<p class="sgx-intro">${esc(shop.intro)}</p>` : ''}${tabs}${body || '<p>Add an item to see it here.</p>'}</div></section>`;
+  }
   function siteDoc() {
     let h = siteHtml.split('sogilex:logo').join(logoData || 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=');
     if (window.SogilexPhotos) h = SogilexPhotos.fill(h, links);
@@ -188,7 +230,11 @@
       else if (ul) { const li = doc.createElement('li'); li.append(a); ul.append(li); }
       else nav.append(a);
     }
-    if (shop.look.home !== 'hide' && shop.categories.some((c) => c.items.some((i) => !i.sold))) {
+    const mainEl = doc.querySelector('main');
+    if (view === 'shop' && mainEl) {
+      mainEl.innerHTML = shopMain();
+      const cur = [...doc.querySelectorAll('nav a')].find((x) => x.textContent.trim() === 'Shop'); if (cur) cur.setAttribute('aria-current', 'page');
+    } else if (view === 'site' && shop.look.home !== 'hide' && shop.categories.some((c) => c.items.some((i) => !i.sold))) {
       const tpl = doc.createElement('template'); tpl.innerHTML = featuredFor();
       const sec = tpl.content.firstElementChild;
       const contact = doc.getElementById('contact'); const main = doc.querySelector('main');
@@ -196,7 +242,7 @@
     }
     // A preview: nothing in it goes anywhere, and the new parts are pointed out.
     const st = doc.createElement('style');
-    st.textContent = 'a,button,input,textarea,select{pointer-events:none!important}.sgx-new{outline:2px dashed #FF9A4D!important;outline-offset:4px;border-radius:4px}#sgx-shop{outline:3px dashed #FF9A4D;outline-offset:-10px}';
+    st.textContent = 'a,button,input,textarea,select{pointer-events:none!important}' + (view === 'site' ? '.sgx-new{outline:2px dashed #FF9A4D!important;outline-offset:4px;border-radius:4px}#sgx-shop{outline:3px dashed #FF9A4D;outline-offset:-10px}' : '');
     doc.head.append(st);
     return '<!doctype html>' + doc.documentElement.outerHTML;
   }
@@ -209,7 +255,7 @@
     const sec = d.getElementById('sgx-shop');
     // Leave room for the site's own sticky or fixed header, so it doesn't cover the items.
     const bar = [...d.querySelectorAll('header, nav, body > div')].find((el) => /sticky|fixed/.test(d.defaultView.getComputedStyle(el).position));
-    const y = siteSpot === 'items' && sec ? sec.getBoundingClientRect().top + d.defaultView.scrollY - (bar ? bar.offsetHeight : 0) - 12 : 0;
+    const y = view === 'site' && siteSpot === 'items' && sec ? sec.getBoundingClientRect().top + d.defaultView.scrollY - (bar ? bar.offsetHeight : 0) - 12 : 0;
     d.defaultView.scrollTo(0, Math.max(0, y));
   }
   function paintSite() {
@@ -218,11 +264,13 @@
     const note = $('site-note'); const f = $('site-frame');
     if (!siteHtml) {
       f.hidden = true; $('site-tools').hidden = true;
-      note.innerHTML = online.site_slug ? "Your website couldn't be loaded right now. Refresh to try again." : 'Publish your website first, and you\'ll see your items on it right here. <a href="../">Open Websites</a>';
+      note.innerHTML = online.site_slug ? "Your website couldn't be loaded right now. Refresh to try again." : view === 'shop' ? 'Without a website, your Shop page looks like the <b>Edit</b> view, in the colors you choose in <b>Look</b>. Publish a website and your Shop page will match it. <a href="../">Open Websites</a>' : 'Publish your website first, and you\'ll see your items on it right here. <a href="../">Open Websites</a>';
       return;
     }
     f.hidden = false; $('site-tools').hidden = false;
-    note.innerHTML = `This is <b>your website</b> with your Shop added: a <b>Shop</b> button in the menu bar${shop.look.home === 'hide' ? '' : ' and a few of your items above your Contact section'} (outlined in orange here only). It updates whenever you save.${hasExamples() ? ' Examples show here so you can see the look, but they never go online.' : ''}`;
+    $('spot-seg').hidden = view !== 'site';
+    if (view === 'shop') note.innerHTML = `Your <b>Shop page</b>, exactly as customers see it at <b>${esc((online.site_slug || '') + '.sogilex.net/shop')}</b>: it uses your website's own menu bar, fonts, colors and footer, so it always matches your website.${hasExamples() ? ' Examples show here so you can see the look, but they never go online.' : ''} To change items, press <b>Edit</b>.`;
+    else note.innerHTML = `This is <b>your website</b> with your Shop added: a <b>Shop</b> button in the menu bar${shop.look.home === 'hide' ? '' : ' and a few of your items above your Contact section'} (outlined in orange here only). It updates whenever you save.${hasExamples() ? ' Examples show here so you can see the look, but they never go online.' : ''}`;
     f.style.width = siteSize === 'phone' ? '390px' : '100%';
     f.onload = () => scrollSite();
     f.srcdoc = siteDoc();
@@ -419,10 +467,11 @@
     const L = shop.look;
     const draw = (s) => {
       const pick = (k, v, t, extra) => `<button class="choice${extra || ''}" type="button" aria-pressed="${L[k] === v}" data-k="${k}" data-v="${v}"${k === 'accent' && v !== 'logo' ? ` style="background:${v}" aria-label="Color ${v}"` : ''}>${t}</button>`;
-      s.innerHTML = `<h2 id="sheet-h">Look</h2><p class="sub">Your page changes behind this panel as you tap.</p>
-        <div class="f"><span class="lbl">Button color</span><div class="choices">${pick('accent', 'logo', `<i class="dot" style="background:${logoColor || '#221A26'}"></i>From my logo`)}${SWATCHES.map((c) => pick('accent', c, '', ' sw')).join('')}
+      const matched = !!siteHtml;
+      s.innerHTML = `<h2 id="sheet-h">Look</h2><p class="sub">${matched ? "Your Shop page uses your website's fonts and colors, so it always matches it. Change those in Websites." : 'Your page changes behind this panel as you tap.'}</p>
+        <div class="f"${matched ? ' hidden' : ''}><span class="lbl">Button color</span><div class="choices">${pick('accent', 'logo', `<i class="dot" style="background:${logoColor || '#221A26'}"></i>From my logo`)}${SWATCHES.map((c) => pick('accent', c, '', ' sw')).join('')}
           <label class="choice any"><input type="color" id="l-any" value="${/^#/.test(L.accent) ? L.accent : '#2F6F5E'}"> Any color</label></div></div>
-        <div class="f"><span class="lbl">Background</span><div class="choices">${pick('bg', 'light', 'Light')}${pick('bg', 'dark', 'Dark')}</div></div>
+        <div class="f"${matched ? ' hidden' : ''}><span class="lbl">Background</span><div class="choices">${pick('bg', 'light', 'Light')}${pick('bg', 'dark', 'Dark')}</div></div>
         <div class="f"><span class="lbl">Layout</span><div class="choices">${pick('layout', 'grid', 'Grid, big photos')}${pick('layout', 'list', 'List, small photos')}</div></div>
         <div class="f"><span class="lbl">Photo shape</span><div class="choices">${pick('shape', 'square', 'Square')}${pick('shape', 'tall', 'Tall')}${pick('shape', 'wide', 'Wide')}</div></div>
         <div class="f"><span class="lbl">On your website's home page</span><div class="choices">${pick('home', 'show', 'Show 6 items')}${pick('home', 'hide', "Don't show items")}</div><p class="hint">Your website's menu bar always gets a Shop button. "Show 6 items" also adds a few of your items above your Contact section, with photos first and sold-out items left out.</p></div>
