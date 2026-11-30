@@ -306,10 +306,14 @@
     const isLive = !!(cur && cur.live);
     renderOg();
     const ogChanged = isLive && ogEffective() !== (site.preview || 'auto');
-    $('pub-go').disabled = !(builtOk && lastBuildId) || (isLive && !ogChanged);
-    $('pub-go').textContent = ogChanged ? 'Update link preview' : isLive ? 'This version is live' : live ? 'Publish this version' : 'Publish this site';
+    // Edit words / Adjust photos open: the preview shows changes that aren't saved yet, so publishing now would put the
+    // last SAVED version online (owner, 2026-11-30: filled-in placeholders "did not update on the website" after publishing).
+    let unsaved = false; try { unsaved = handOn(); } catch { /* still starting up */ }
+    $('pub-go').disabled = unsaved || !(builtOk && lastBuildId) || (isLive && !ogChanged);
+    $('pub-go').textContent = unsaved ? 'Save your changes first' : ogChanged ? 'Update link preview' : isLive ? 'This version is live' : live ? 'Publish this version' : 'Publish this site';
     showBlanks(isLive);
-    $('pub-hint').textContent = !(builtOk && lastBuildId) ? 'Build a site first, then publish it here.'
+    $('pub-hint').textContent = unsaved ? `You're editing ${adj.on ? 'photos' : 'words'}. Press Save in the bar above the preview (or Cancel), then publish.`
+      : !(builtOk && lastBuildId) ? 'Build a site first, then publish it here.'
       : ogChanged ? 'Your site stays the same; only the link preview picture changes.'
         : isLive ? 'What you see here is what visitors see.'
           : live ? `This replaces what's live at ${site.slug}.sogilex.net.` : 'Your site goes live at this address in a few seconds.';
@@ -770,6 +774,7 @@
     f.setAttribute('sandbox', 'allow-same-origin');
     ['download', 'copy', 'newtab', 'adjust', 'words', 'edit-go'].forEach((id) => { if ($(id)) $(id).disabled = true; });
     $(mode + '-bar').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    setTimeout(refreshPublish, 0); // Publish waits until these changes are saved or cancelled
     return f;
   }
   function handStop(mode) {
@@ -777,6 +782,7 @@
     $(mode + '-bar').hidden = true;
     if ($('edit-go')) $('edit-go').disabled = false;
     paint(true); setDone(builtOk);
+    refreshPublish();
   }
   async function saveManual(out, note, okText, onErr) {
     try {
