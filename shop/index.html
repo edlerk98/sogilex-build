@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="canonical" href="https://build.sogilex.com/shop/">
+<title>Sogilex Products · a Shop page for your website</title>
+<meta name="description" content="List what you sell, products or services, in categories with photos, prices and options. Shown on a Shop page on your website, with a button to your store, booking page, email or phone.">
+<meta name="theme-color" content="#120A18">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="preload" href="../assets/fonts/unbounded-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../assets/build.css">
+<link rel="stylesheet" href="../assets/shop.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<svg width="0" height="0" style="position: absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="sunset" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#D91E8C"/><stop offset="0.55" stop-color="#F2496B"/><stop offset="1" stop-color="#FF9A4D"/></linearGradient>
+    <symbol id="mark" viewBox="0 0 124 102"><rect x="0" y="50" width="64" height="52" rx="11" fill="url(#sunset)"/><rect x="60" y="0" width="64" height="52" rx="11" fill="url(#sunset)"/></symbol>
+  </defs>
+</svg>
+<canvas id="scene" aria-hidden="true"></canvas>
+
+<header class="top">
+  <div class="wrap row">
+    <a class="mark" href="https://sogilex.com/" aria-label="Sogilex home"><svg width="32" height="26" aria-hidden="true"><use href="#mark"/></svg><span class="wordmark">SOGILEX</span><span class="product">Products</span></a>
+    <nav aria-label="Main">
+      <details class="navmenu">
+        <summary>Tools</summary>
+        <div class="navmenu-panel">
+          <a href="../">Websites</a>
+          <a href="../menus/">Menus</a>
+          <a href="../shop/" aria-current="page">Products</a>
+                    <a href="../flyers/">Flyers</a>
+          <a href="../posts/">Posts</a>
+          <a href="../invoices/">Invoices</a>
+        </div>
+      </details>
+      <details class="navmenu navmenu-right">
+        <summary>Account</summary>
+        <div class="navmenu-panel">
+          <a href="../account/">Your account</a>
+          <button class="navmenu-btn" type="button" id="pwbtn" hidden aria-haspopup="dialog">Password</button>
+          <button class="navmenu-btn" type="button" id="signout" hidden>Sign out</button>
+        </div>
+      </details>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <section class="wrap shop-app" aria-label="Your Shop page">
+    <div id="signin" class="panel brief stack" hidden>
+      <h2 class="panel-h">Sign in to make your Shop page</h2>
+      <p class="muted">One Sogilex account works with every tool.</p>
+      <div id="signin-mount"></div>
+    </div>
+    <div id="editor" hidden>
+      <div class="shop-bar" id="shop-bar">
+        <div class="shop-bar-in">
+          <span class="shop-bar-h">Your Shop page</span>
+          <span class="shop-state" id="save-state" aria-live="polite"></span>
+          <span class="shop-live" id="shop-live" hidden></span>
+          <div class="shop-bar-actions">
+            <button class="btn btn-secondary small" type="button" id="look-btn">Look</button>
+            <button class="btn small" type="button" id="online-btn">Put online</button>
+          </div>
+        </div>
+      </div>
+      <div class="shop-tip" id="shop-tip">
+        <span><b>This is your Shop page, exactly as customers will see it.</b> Tap any item to change it, or tap "+ Add item". Tap the title to rename the page.</span>
+        <button class="btn btn-secondary small" type="button" id="tip-x">Got it</button>
+      </div>
+      <section class="shop" id="shop" aria-label="Your Shop page, as customers see it"></section>
+    </div>
+  </section>
+</main>
+<div class="sheet-scrim" id="scrim" hidden></div>
+<aside class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheet-h"></aside>
+<div class="shop-toast" id="toast" hidden role="status" aria-live="polite"></div>
+
+<dialog id="pwdialog" class="pwdialog" aria-labelledby="pw-h">
+  <div class="stack">
+    <h2 class="panel-h" id="pw-h">Your password</h2>
+    <div id="pw-mount"></div>
+    <form method="dialog"><button class="btn btn-secondary" type="submit">Close</button></form>
+  </div>
+</dialog>
+
+<footer class="foot">
+  <div class="wrap row">
+    <span>© 2026 <a href="https://sogilex.com/">Sogilex</a></span>
+    <span><a href="https://sogilex.com/privacy/">Privacy</a> · <a href="https://sogilex.com/terms/">Terms</a> · Questions: <a href="mailto:hello@sogilex.com">hello@sogilex.com</a></span>
+  </div>
+</footer>
+
+
+<script src="../assets/vendor/supabase.js"></script>
+<script src="../assets/sogilex-auth.js"></script>
+<script src="../assets/switcher.js" defer></script>
+<script src="../assets/upgrade.js" defer></script>
+<script src="../assets/nav.js" defer></script>
+<script src="../assets/brand.js" defer></script>
+<script src="../assets/photos.js" defer></script>
+<script src="../assets/shop.js" defer></script>
+<script src="../assets/scene.js" defer></script>
+</body>
+</html>

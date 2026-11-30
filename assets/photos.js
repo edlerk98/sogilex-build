@@ -5,7 +5,7 @@
 // Generated pages refer to a photo as sogilex:photo:<id>.
 window.SogilexPhotos = (() => {
   const BUCKET = 'site-photos';
-  const MAX_PHOTOS = 60;
+  const MAX_PHOTOS = 200; // 040 (was 60)
   const MAX_SIDE = 2000;
   const THUMB_SIDE = 400;
   const MAX_INPUT_BYTES = 30 * 1024 * 1024;
@@ -208,5 +208,5 @@ window.SogilexPhotos = (() => {
     return { refresh, render, get photos() { return photos; }, get links() { return map; } };
   }
 
-  return { mount, list, links, fill, inline, idsIn, TAG, BLANK };
+  return { mount, list, links, fill, inline, idsIn, TAG, BLANK, add: addOne }; // add: Products uploads a photo straight from an item
 })();

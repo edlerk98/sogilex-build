@@ -141,8 +141,10 @@ window.SogilexAuth = (() => {
     let token = ''; let wid = null; let failed = false;
     const el = h('div', { class: 'sx-captcha' });
     loadTurnstile().then((ts) => {
+      // 'flexible' needs at least 300px; narrow phone cards get the compact check (150px) instead of overflowing.
+      const room = el.clientWidth || (window.innerWidth - 94);
       wid = ts.render(el, {
-        sitekey: TURNSTILE_SITE_KEY, theme: 'dark', size: 'flexible', action: 'sign-in',
+        sitekey: TURNSTILE_SITE_KEY, theme: 'dark', size: room < 300 ? 'compact' : 'flexible', action: 'sign-in',
         callback: (t) => { token = t; },
         'expired-callback': () => { token = ''; },
         'error-callback': () => { token = ''; },

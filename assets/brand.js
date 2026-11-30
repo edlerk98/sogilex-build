@@ -156,7 +156,7 @@ window.SogilexBrand = (() => {
         h('div', { class: 'logo-thumb' }, h('img', { src: kit.logo, alt: 'Your logo' })),
         h('div', { class: 'logo-meta' },
           h('span', { class: 'logo-name', text: kit.logo_name || 'Your logo' }),
-          kit.colors && kit.colors.length ? h('span', { class: 'logo-colors' }, 'Its colours:', kit.colors.map((c) => h('i', { style: `background:${c}`, title: c, 'aria-label': c }))) : null,
+          kit.colors && kit.colors.length ? h('span', { class: 'logo-colors' }, 'Its colors:', kit.colors.map((c) => h('i', { style: `background:${c}`, title: c, 'aria-label': c }))) : null,
           h('span', { class: 'logo-actions' },
             h('button', { type: 'button', class: 'linkish', text: 'Replace', onclick: () => input.click() }),
             h('button', { type: 'button', class: 'linkish', text: 'Remove', onclick: async () => {

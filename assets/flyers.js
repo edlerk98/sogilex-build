@@ -58,7 +58,7 @@
     ['mustard', 'Mustard', '#1C1A17', '#F4EFE6', '#B8B0A2', '#F2B705'],
     ['ketchup', 'Ketchup', '#FFF8EE', '#2A1712', '#6E5248', '#C8281E'],
   ];
-  const LAYOUTS = [['poster', 'Poster'], ['block', 'Colour block'], ['left', 'Left-aligned']];
+  const LAYOUTS = [['poster', 'Poster'], ['block', 'Color block'], ['left', 'Left-aligned']];
   const SIZES = POSTS ? ['square', 'story'] : ['letter', 'a4', 'square'];
   // Starters: a kind of flyer. They set a look and the example text in the empty boxes, never words on the flyer.
   // Optional: `labels` renames boxes for that kind, `hide` leaves boxes out (and off the image), `note` adds a rule,
@@ -399,7 +399,7 @@
       h('div', { class: 'choices' }, LAYOUTS.map(([id, label]) => choice('layout', id, label))),
       h('div', { class: 'choice-label', text: 'Fonts' }),
       h('div', { class: 'choices' }, FONTS.map(([id, label, family]) => choice('font', id, label, { cls: 'font-choice', style: `font-family:${family}` }))),
-      h('div', { class: 'choice-label', text: 'Colours' }),
+      h('div', { class: 'choice-label', text: 'Colors' }),
       h('div', { class: 'choices' }, palettes.map(([id, label, bg, , , accent]) => choice('palette', id, h('span', { class: 'pal' },
         h('i', { style: `background:${bg}` }), h('i', { style: `background:${accent}` })), { cls: 'pal-choice', title: label })))));
 

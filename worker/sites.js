@@ -5,6 +5,7 @@
 //   name.sogilex.net/__form receives the site's contact form and stores it through Supabase.
 //   name.sogilex.net/photos/<id>.jpg  the owner's photos that the site uses, copied to KV when it's published.
 //   name.sogilex.net/menu              the owner's online menu, built here from their menu text (public_menu).
+//   name.sogilex.net/shop              the owner's products (039 public_shop), built here; photos from R2 (SHOP_PHOTOS).
 //   name.sogilex.net/logo.png          the owner's logo, copied to KV when the site is published (one cached file,
 //                                      instead of a copy inside the page for every place the logo appears).
 //   api.sogilex.net         publish / unpublish, called by build.sogilex.com with the person's sign-in.
@@ -13,7 +14,8 @@
 // Publishing is checked by Supabase database functions using the person's own sign-in token, and the Supabase key
 // here is the public (publishable) one. The one secret, FORM_SECRET, only proves contact forms came through here.
 //
-// Bindings: SITES (KV namespace), SUPABASE_URL, SUPABASE_KEY (publishable), FORM_SECRET (secret: contact forms, 027).
+// Bindings: SITES (KV namespace), SUPABASE_URL, SUPABASE_KEY (publishable), FORM_SECRET (secret: contact forms, 027),
+// SHOP_PHOTOS (R2 bucket, optional: without it the Shop page shows no photos).
 
 const ROOT = 'sogilex.net';
 const BUILD_ORIGIN = 'https://build.sogilex.com';
@@ -42,8 +44,13 @@ export default {
       const own = await domainSite(env, host);
       if (!own) return notConnected(host);
       const res = await serveSite(req, env, url, own, host);
+      // Every page here (home, /menu, /shop) links to itself at this address, not at name.sogilex.net.
+      let body = res.body;
+      if (req.method !== 'HEAD' && (res.headers.get('Content-Type') || '').startsWith('text/html')) {
+        body = (await res.text()).split(`https://${own}.${ROOT}`).join(`https://${host}`);
+      }
       // No year-long "always https" promise on a domain we don't control: the owner may move it elsewhere later.
-      const out = new Response(res.body, res); out.headers.delete('Strict-Transport-Security');
+      const out = new Response(body, res); out.headers.delete('Strict-Transport-Security'); out.headers.delete('Content-Length');
       return out;
     }
     const slug = host.slice(0, -(ROOT.length + 1));
@@ -70,6 +77,10 @@ async function serveSite(req, env, url, slug, own) {
     if (url.pathname === '/logo.png' && (req.method === 'GET' || req.method === 'HEAD')) return (await siteLive(env, slug)) ? serveLogo(env, slug, req.method) : offline();
     if ((url.pathname === '/menu' || url.pathname === '/menu/') && (req.method === 'GET' || req.method === 'HEAD')) return serveMenu(env, slug, req.method);
     if (url.pathname === '/menu-logo.png' && (req.method === 'GET' || req.method === 'HEAD')) return serveMenuLogo(env, slug, req.method);
+    if ((url.pathname === '/shop' || url.pathname === '/shop/') && (req.method === 'GET' || req.method === 'HEAD')) return serveShop(env, slug, req.method);
+    if (url.pathname === '/shop-logo.png' && (req.method === 'GET' || req.method === 'HEAD')) return serveShopLogo(env, slug, req.method);
+    const sphoto = url.pathname.match(/^\/shop-photos\/([0-9a-f-]{36})\.jpg$/);
+    if (sphoto && (req.method === 'GET' || req.method === 'HEAD')) return serveShopPhoto(env, slug, sphoto[1], req.method);
     const mphoto = url.pathname.match(/^\/menu-photos\/([0-9a-f-]{36})\.jpg$/);
     if (mphoto && (req.method === 'GET' || req.method === 'HEAD')) return servePhoto(env, slug, mphoto[1], req.method, 'mphoto');
     const photo = url.pathname.match(/^\/photos\/([0-9a-f-]{36})\.jpg$/);
@@ -86,9 +97,7 @@ async function serveSite(req, env, url, slug, own) {
     }
     // The owner's plan must include publishing (034). Not live: "not available" (the site is kept, not deleted).
     if (!(await siteLive(env, slug))) return offline();
-    // At its own address, the page's own links (canonical, link preview, Google data) use that address.
-    const body = own ? html.split(`https://${slug}.${ROOT}`).join(`https://${own}`) : html;
-    return new Response(req.method === 'HEAD' ? null : body, { headers: SITE_HEADERS });
+    return new Response(req.method === 'HEAD' ? null : html, { headers: SITE_HEADERS });
   }
 }
 
@@ -199,6 +208,7 @@ async function api(req, env, url) {
       return json({ slug: result.slug, url: `https://${result.slug}.${ROOT}/`, more: !!more });
     }
     if (url.pathname === '/menu-photos') return json(await copyMenuPhotos(env, token));
+    if (url.pathname === '/shop-photos') return json(await copyShopPhotos(env, token));
     if (url.pathname === '/unpublish') {
       const slug = await rpc(env, 'unpublish_site', {}, token);
       if (slug) { await env.SITES.delete('site:' + slug); await dropPhotos(env, slug, []); await env.SITES.delete('logo:' + slug); }
@@ -493,6 +503,212 @@ async function serveMenu(env, slug, method) {
   return new Response(method === 'HEAD' ? null : html, { headers: { ...SITE_HEADERS, 'Cache-Control': 'public, max-age=60' } });
 }
 
+// ---------- the Shop page (Products, 039) ----------
+// Built here from the owner's product list, like the online menu: every piece of text is escaped, Buy links are
+// checked again (https only), and only photos copied for this shop are shown. Photos live in R2 ("shop/<name>/<id>.jpg",
+// the 400 px previews Build already makes); without the SHOP_PHOTOS binding the page simply shows no photos.
+async function publicShop(env, slug) {
+  try {
+    const m = await rpc(env, 'public_shop', { p_slug: slug });
+    return m && m.data && Array.isArray(m.data.categories) ? m : null;
+  } catch { return null; }
+}
+const shopKey = (slug, id) => `shop/${slug}/${id}.jpg`;
+async function shopPhotoIds(env, slug) {
+  if (!env.SHOP_PHOTOS) return new Set();
+  const ids = new Set(); let cursor;
+  do {
+    const r = await env.SHOP_PHOTOS.list({ prefix: `shop/${slug}/`, cursor });
+    r.objects.forEach((o) => { const m = o.key.match(/([0-9a-f-]{36})\.jpg$/); if (m) ids.add(m[1]); });
+    cursor = r.truncated ? r.cursor : undefined;
+  } while (cursor);
+  return ids;
+}
+// Called by the Products page after a save that changed which photos are used (with the owner's sign-in): copies at
+// most 45 new photos per call (the free plan allows 50 outside requests per visit) and answers more: true until done.
+const MAX_NEW_SHOP_PHOTOS = 45;
+async function copyShopPhotos(env, token) {
+  const res = await fetch(`${env.SUPABASE_URL}/rest/v1/online_shops?select=slug,data`, {
+    headers: { apikey: env.SUPABASE_KEY, Authorization: `Bearer ${token}` },
+  });
+  if (res.status === 401) { const e = new Error('expired'); e.status = 401; throw e; }
+  const rows = res.ok ? await res.json() : [];
+  const row = rows[0];
+  if (!row || !env.SHOP_PHOTOS) return { slug: row ? row.slug : null, kept: 0, more: false, storage: !!env.SHOP_PHOTOS };
+  const cats = Array.isArray(row.data && row.data.categories) ? row.data.categories : [];
+  const ids = [...new Set(cats.flatMap((c) => (Array.isArray(c && c.items) ? c.items : []).flatMap((it) => (Array.isArray(it && it.photos) ? it.photos : []))))]
+    .filter((x) => typeof x === 'string' && UUID.test(x)).slice(0, 300);
+  const have = await shopPhotoIds(env, row.slug);
+  const need = ids.filter((id) => !have.has(id));
+  const now = need.slice(0, MAX_NEW_SHOP_PHOTOS);
+  let copied = 0;
+  if (now.length) {
+    // Only the owner's own photos: this list is read with their sign-in, so other people's ids come back empty.
+    const r2 = await fetch(`${env.SUPABASE_URL}/rest/v1/site_photos?select=id,user_id&id=in.(${now.join(',')})`, {
+      headers: { apikey: env.SUPABASE_KEY, Authorization: `Bearer ${token}` },
+    });
+    const photos = r2.ok ? await r2.json() : [];
+    await Promise.all(photos.map(async (p) => {
+      const file = await fetch(`${env.SUPABASE_URL}/storage/v1/object/authenticated/site-photos/${p.user_id}/${p.id}-t.jpg`, {
+        headers: { apikey: env.SUPABASE_KEY, Authorization: `Bearer ${token}` },
+      });
+      if (!file.ok) return;
+      const bytes = await file.arrayBuffer();
+      if (!bytes.byteLength || bytes.byteLength > 3 * 1024 * 1024) return;
+      await env.SHOP_PHOTOS.put(shopKey(row.slug, p.id), bytes, { httpMetadata: { contentType: 'image/jpeg' } });
+      copied++;
+    }));
+  }
+  const keep = new Set(ids);
+  const old = [...have].filter((id) => !keep.has(id));
+  if (old.length) await env.SHOP_PHOTOS.delete(old.map((id) => shopKey(row.slug, id)));
+  return { slug: row.slug, copied, removed: old.length, more: need.length > now.length, storage: true };
+}
+async function serveShopPhoto(env, slug, id, method) {
+  const obj = env.SHOP_PHOTOS && UUID.test(id) ? await env.SHOP_PHOTOS.get(shopKey(slug, id)) : null;
+  if (!obj) return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'public, max-age=60' } });
+  return new Response(method === 'HEAD' ? null : obj.body, {
+    headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(obj.size), 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' },
+  });
+}
+async function serveShopLogo(env, slug, method) {
+  const m = await publicShop(env, slug);
+  const b64 = m && typeof m.logo === 'string' && (m.logo.match(/^data:image\/png;base64,([A-Za-z0-9+/=]+)$/) || [])[1];
+  let bytes = null;
+  if (b64) { const bin = atob(b64); bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); }
+  if (!bytes || bytes[0] !== 0x89 || bytes[1] !== 0x50) return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'public, max-age=60' } });
+  return new Response(method === 'HEAD' ? null : bytes, {
+    headers: { 'Content-Type': 'image/png', 'Content-Length': String(bytes.length), 'Cache-Control': 'public, max-age=60', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' },
+  });
+}
+// Links an owner may give (041): a web page (https), an email (mailto:) or a phone number (tel:). Checked again here.
+const SHOP_LINK = /^(https:\/\/[^\s<>"'`]+|mailto:[^\s<>"'`@]+@[^\s<>"'`@]+|tel:\+?[0-9 ().-]{7,20})$/;
+const SHOP_BUTTONS = ['Buy', 'Order', 'Book', 'Get a quote', 'Contact us'];
+const shopLink = (v) => { const t = String(v || '').trim(); return t.length <= 500 && SHOP_LINK.test(t) ? t : ''; };
+// The item's options: the ones the owner named (041), or the older Sizes/Colors lists (039).
+function shopOptions(it) {
+  const vals = (a) => (Array.isArray(a) ? a : []).map((x) => String(x || '').trim().slice(0, 24)).filter(Boolean).slice(0, 16);
+  let opts = (Array.isArray(it.options) ? it.options : []).slice(0, 2).map((o) => ({ label: String((o && o.label) || '').trim().slice(0, 24), values: vals(o && o.values) }));
+  if (!opts.length) opts = [{ label: 'Size', values: vals(it.sizes) }, { label: 'Color', values: vals(it.colors) }];
+  return opts.filter((o) => o.label && o.values.length);
+}
+// Google's product data: only prices that are plain US dollar amounts ("$24", "24.50") become an offer.
+function shopData(d, url, items) {
+  const page = shopLink(d.link);
+  const list = items.slice(0, 100).map(({ it }, i) => {
+    const p = { '@type': 'Product', name: String(it.name).slice(0, 80) };
+    if (String(it.desc || '').trim()) p.description = String(it.desc).slice(0, 400);
+    const m = String(it.price || '').trim().match(/^\$?\s?(\d{1,6}(?:\.\d{1,2})?)$/);
+    const link = shopLink(it.buy) || page;
+    if (m) p.offers = { '@type': 'Offer', price: m[1], priceCurrency: 'USD', availability: it.sold ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock', ...(link.startsWith('https://') ? { url: link } : {}) };
+    return { '@type': 'ListItem', position: i + 1, item: p };
+  });
+  return { '@context': 'https://schema.org', '@type': 'ItemList', name: String(d.name || 'Shop').slice(0, 60), url, itemListElement: list };
+}
+// Lightens a color until it reads on a dark background (WCAG contrast >= 4.5 against #17121B), for the dark look.
+function lightenForDark(hex) {
+  let [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const lum = (x) => { const v = x / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const L = () => 0.2126 * lum(r) + 0.7152 * lum(g) + 0.0722 * lum(b);
+  for (let i = 0; i < 30 && (L() + 0.05) / 0.0567 < 4.5; i++) { r = Math.round(r + (255 - r) * 0.15); g = Math.round(g + (255 - g) * 0.15); b = Math.round(b + (255 - b) * 0.15); }
+  return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+// White or dark text on the button, whichever reads better.
+function onColor(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return (1.05 / (L + 0.05)) >= ((L + 0.05) / 0.05) ? '#FFFFFF' : '#17121B';
+}
+function shopPage(m, photos, slug) {
+  const d = m.data;
+  const look = d.look && typeof d.look === 'object' ? d.look : {};
+  const dark = look.bg === 'dark';
+  const list = look.layout === 'list';
+  const ratio = look.shape === 'tall' ? '4/5' : look.shape === 'wide' ? '4/3' : '1';
+  const colors = Array.isArray(m.colors) ? m.colors.filter((c) => /^#[0-9a-fA-F]{6}$/.test(c)) : [];
+  const chosen = /^#[0-9a-fA-F]{6}$/.test(look.accent || '') ? look.accent : colors[0] || (dark ? '#E8D9EF' : '#221A26');
+  const ac = dark ? lightenForDark(chosen) : darkenForLight(chosen);
+  const button = SHOP_BUTTONS.includes(d.button) ? d.button : 'Buy';
+  const pageLink = shopLink(d.link);
+  const title = txt(d.name, 60) || 'Shop';
+  const logo = typeof m.logo === 'string' && m.logo.startsWith('data:image/png;base64,') ? `<img class="logo" src="/shop-logo.png" alt="">` : '';
+  const cats = (Array.isArray(d.categories) ? d.categories : []).slice(0, 20)
+    .map((c, ci) => ({ ci, name: txt(c && c.name, 60), items: (Array.isArray(c && c.items) ? c.items : []).filter((it) => it && String(it.name || '').trim()) }))
+    .filter((c) => c.items.length);
+  const all = cats.flatMap((c) => c.items.map((it) => ({ it })));
+  const pics = (it) => (Array.isArray(it.photos) ? it.photos : []).filter((id) => typeof id === 'string' && UUID.test(id) && photos.has(id)).slice(0, 3);
+  const card = (it) => {
+    const ph = pics(it);
+    const name = txt(it.name, 80);
+    const imgs = ph.length
+      ? `<div class="ph${ph.length > 1 ? ' many' : ''}">${ph.map((id, i) => `<img src="/shop-photos/${id}.jpg" alt="${i ? name + ', photo ' + (i + 1) : name}" loading="lazy" decoding="async" width="400" height="400">`).join('')}</div>${ph.length > 1 && !list ? `<p class="hint">${ph.length} photos, swipe to see more</p>` : ''}`
+      : '';
+    const link = shopLink(it.buy) || pageLink;
+    const web = link.startsWith('https://');
+    const action = it.sold ? '<p class="sold">Sold out</p>'
+      : link ? `<a class="buy" href="${esc(link)}"${web ? ' target="_blank" rel="noopener nofollow"' : ''}>${esc(button)}</a>` : '';
+    const opts = shopOptions(it).map((o) => `<p class="op"><span>${esc(o.label)}:</span> ${o.values.map((x) => esc(x)).join(', ')}</p>`).join('');
+    return `<li class="card${it.sold ? ' is-sold' : ''}">${imgs}<div class="bd"><h3>${name}</h3>${String(it.price || '').trim() ? `<p class="pr">${txt(it.price, 24)}</p>` : ''}${String(it.desc || '').trim() ? `<p class="ds">${txt(it.desc, 400)}</p>` : ''}${opts}${action}</div></li>`;
+  };
+  const tabs = cats.length > 1 ? `<nav class="tabs" aria-label="Categories">${cats.map((c) => `<a href="#c${c.ci}">${c.name || 'Products'}</a>`).join('')}</nav>` : '';
+  const body = cats.map((c) => `<section id="c${c.ci}"><h2>${c.name || 'Products'}</h2><ul class="grid">${c.items.slice(0, 100).map(card).join('')}</ul></section>`).join('');
+  const url = `https://${slug}.${ROOT}/shop`;
+  const pal = dark
+    ? '--bg:#17121B;--ink:#F3EEF5;--mu:#B9ADC0;--line:#3A2F42;--card:#221B28;--ph:#2C2433;color-scheme:dark'
+    : '--bg:#FBF8F2;--ink:#221A26;--mu:#5E4D63;--line:#E6DEE8;--card:#FFFFFF;--ph:#EFE9F1;color-scheme:light';
+  return { all, html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${title}</title><meta name="description" content="${txt(d.intro, 160) || title}"><link rel="canonical" href="${esc(url)}">
+<style>
+:root{--ac:${ac};--on:${onColor(ac)};${pal}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:20px 16px 40px}
+.top{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.top a.home{color:var(--mu);font-size:14px;text-decoration:none;margin-left:auto;min-height:44px;display:inline-flex;align-items:center}
+.logo{max-height:56px;max-width:180px;width:auto;height:auto}
+h1{margin:14px 0 0;font-size:clamp(28px,6vw,44px);line-height:1.1;letter-spacing:-.01em}
+.in{margin:6px 0 0;color:var(--mu);max-width:40rem}
+.tabs{display:flex;gap:8px;overflow-x:auto;margin:20px -16px 0;padding:0 16px 4px;scrollbar-width:none}
+.tabs a{flex:none;padding:9px 16px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);text-decoration:none;font-weight:600;font-size:14px;min-height:44px;display:inline-flex;align-items:center}
+section{margin-top:28px;scroll-margin-top:12px}
+h2{margin:0 0 12px;font-size:14px;letter-spacing:.12em;text-transform:uppercase;color:var(--mu)}
+.grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px}
+@media(min-width:700px){.grid{grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:18px}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+.ph{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;background:var(--ph)}
+.ph img{flex:none;width:100%;height:auto;aspect-ratio:${ratio};object-fit:cover;scroll-snap-align:start;display:block}
+.is-sold .ph img{opacity:.55}
+.hint{margin:4px 12px 0;font-size:12px;color:var(--mu)}
+.bd{padding:10px 12px 14px;display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+h3{margin:0;font-size:16px;line-height:1.3;overflow-wrap:anywhere}
+.pr{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+.ds,.op{margin:0;font-size:14px;color:var(--mu);overflow-wrap:anywhere}.op span{color:var(--ink);font-weight:600}
+.buy{margin-top:auto;align-self:flex-start;padding:10px 20px;border-radius:999px;background:var(--ac);color:var(--on);font-weight:700;text-decoration:none;min-height:44px;display:inline-flex;align-items:center}
+.buy:focus-visible,.tabs a:focus-visible,.home:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.sold{margin:auto 0 0;font-weight:700;color:${dark ? '#FF9CB5' : '#9A2E4A'}}
+.empty{margin-top:24px;color:var(--mu)}
+${list ? `.grid{grid-template-columns:minmax(0,1fr)!important;gap:10px!important}
+.card{flex-direction:row;align-items:stretch}
+.ph{flex:none;width:112px;overflow:hidden}.ph img{aspect-ratio:1;height:100%;min-height:112px}
+.ph.many img:not(:first-child){display:none}
+@media(min-width:700px){.ph{width:150px}.ph img{min-height:150px}}` : ''}
+</style></head><body><main>
+<header><div class="top">${logo}<a class="home" href="/">← Home</a></div><h1>${title}</h1>${String(d.intro || '').trim() ? `<p class="in">${txt(d.intro, 160)}</p>` : ''}</header>
+${tabs}${body || '<p class="empty">Products are being updated. Please check back soon.</p>'}
+</main></body></html>` };
+}
+async function serveShop(env, slug, method) {
+  const m = await publicShop(env, slug);
+  if (!m) return notFound();
+  let photos = new Set();
+  try { photos = await shopPhotoIds(env, slug); } catch { /* shown without photos */ }
+  const { html, all } = shopPage(m, photos, slug);
+  let out = await prepare(html, slug, false);
+  // Google's product data goes in after the cleaning step (which removes every script tag, including this kind).
+  out = out.replace('</head>', jsonLd(shopData(m.data, `https://${slug}.${ROOT}/shop`, all)) + '</head>');
+  return new Response(method === 'HEAD' ? null : out, { headers: { ...SITE_HEADERS, 'Cache-Control': 'public, max-age=60' } });
+}
+
 // ---------- making a generated page safe to host ----------
 // Generated sites contain no scripts, but this runs anyway: it strips anything active, points forms at
 // /__form, and adds the Sogilex footer. The Content-Security-Policy above is the second line of defence.
@@ -619,6 +835,7 @@ async function sitemap(env, slug, url, method) {
   const pages = [];
   if (await env.SITES.get('site:' + slug)) pages.push(url.origin + '/');
   if (await publicMenu(env, slug)) pages.push(url.origin + '/menu');
+  if (await publicShop(env, slug)) pages.push(url.origin + '/shop');
   if (!pages.length) return notFound();
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.map((p) => `  <url><loc>${esc(p)}</loc></url>`).join('\n')}\n</urlset>\n`;
   return new Response(method === 'HEAD' ? null : xml, { headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' } });

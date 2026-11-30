@@ -122,7 +122,7 @@
     [...(kit.colors || [])].reverse().forEach((c) => {
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'logo-swatch'; b.style.setProperty('--c', c); b.dataset.c = c;
-      b.setAttribute('aria-label', `Logo colour ${c}`); b.title = `From your logo: ${c}`;
+      b.setAttribute('aria-label', `Logo color ${c}`); b.title = `From your logo: ${c}`;
       b.addEventListener('click', () => { $('accent').value = c.toLowerCase(); $('accent-auto').checked = false; });
       box.prepend(b);
     });
@@ -389,10 +389,14 @@
     const isLive = !!(cur && cur.live);
     renderOg();
     const ogChanged = isLive && ogEffective() !== (site.preview || 'auto');
-    $('pub-go').disabled = !(builtOk && lastBuildId) || (isLive && !ogChanged);
-    $('pub-go').textContent = ogChanged ? 'Update link preview' : isLive ? 'This version is live' : live ? 'Publish this version' : 'Publish this site';
+    // Edit words / Adjust photos open: the preview shows changes that aren't saved yet, so publishing now would put the
+    // last SAVED version online (owner, 2026-11-30: filled-in placeholders "did not update on the website" after publishing).
+    let unsaved = false; try { unsaved = handOn(); } catch { /* still starting up */ }
+    $('pub-go').disabled = unsaved || !(builtOk && lastBuildId) || (isLive && !ogChanged);
+    $('pub-go').textContent = unsaved ? 'Save your changes first' : ogChanged ? 'Update link preview' : isLive ? 'This version is live' : live ? 'Publish this version' : 'Publish this site';
     showBlanks(isLive);
-    $('pub-hint').textContent = !(builtOk && lastBuildId) ? 'Build a site first, then publish it here.'
+    $('pub-hint').textContent = unsaved ? `You're editing ${adj.on ? 'photos' : 'words'}. Press Save in the bar above the preview (or Cancel), then publish.`
+      : !(builtOk && lastBuildId) ? 'Build a site first, then publish it here.'
       : ogChanged ? 'Your site stays the same; only the link preview picture changes.'
         : isLive ? 'What you see here is what visitors see.'
           : live ? `This replaces what's live at ${site.slug}.sogilex.net.` : 'Your site goes live at this address in a few seconds.';
@@ -685,12 +689,12 @@
   const QUICK = [
     ['Serif fonts', 'Change the fonts to a classic serif look: a serif for headings (for example Georgia, "Times New Roman", serif) and a very readable body font. System fonts only.' + KEEP],
     ['Sans-serif fonts', 'Change the fonts to a clean modern sans-serif look (for example system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif) for headings and body. System fonts only.' + KEEP],
-    ['Darker look', 'Switch the colours to a dark scheme: dark backgrounds, light text, keep the accent colour (adjust its shade only if needed for contrast). Every text must keep WCAG AA contrast.' + KEEP],
-    ['Lighter look', 'Switch the colours to a light scheme: light backgrounds, dark text, keep the accent colour (adjust its shade only if needed for contrast). Every text must keep WCAG AA contrast.' + KEEP],
+    ['Darker look', 'Switch the colors to a dark scheme: dark backgrounds, light text, keep the accent color (adjust its shade only if needed for contrast). Every text must keep WCAG AA contrast.' + KEEP],
+    ['Lighter look', 'Switch the colors to a light scheme: light backgrounds, dark text, keep the accent color (adjust its shade only if needed for contrast). Every text must keep WCAG AA contrast.' + KEEP],
     ['Bigger headline', 'Make the main headline at the top of the page noticeably bigger and bolder, and make sure it still fits on a 360px-wide phone without breaking words.' + KEEP],
     ['More breathing room', 'Add more white space: more space between sections and around headings and paragraphs, so the page feels calmer and easier to read.' + KEEP],
-    ['Simpler', 'Make the design simpler and calmer: remove decorative effects such as gradients, shadows, glows, patterns and animations, and use at most two colours plus neutrals.' + KEEP],
-    ['Use my logo colours', null],
+    ['Simpler', 'Make the design simpler and calmer: remove decorative effects such as gradients, shadows, glows, patterns and animations, and use at most two colors plus neutrals.' + KEEP],
+    ['Use my logo colors', null],
   ];
   function renderQuick() {
     const box = $('quick-btns');
@@ -701,7 +705,7 @@
       if (!text) {
         const cs = (kit.logo && kit.colors) || [];
         if (!cs.length) continue;
-        text = `Rebuild the colour scheme around my logo's colours: ${cs.join(', ')}. Use them for the accent, buttons and highlights; adjust shades only where needed so every text keeps WCAG AA contrast.` + KEEP;
+        text = `Rebuild the color scheme around my logo's colors: ${cs.join(', ')}. Use them for the accent, buttons and highlights; adjust shades only where needed so every text keeps WCAG AA contrast.` + KEEP;
       }
       const btn = document.createElement('button');
       btn.type = 'button'; btn.textContent = label; btn.disabled = editing || building;
@@ -853,6 +857,7 @@
     f.setAttribute('sandbox', 'allow-same-origin');
     ['download', 'copy', 'newtab', 'adjust', 'words', 'edit-go'].forEach((id) => { if ($(id)) $(id).disabled = true; });
     $(mode + '-bar').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    setTimeout(refreshPublish, 0); // Publish waits until these changes are saved or cancelled
     return f;
   }
   function handStop(mode) {
@@ -860,6 +865,7 @@
     $(mode + '-bar').hidden = true;
     if ($('edit-go')) $('edit-go').disabled = false;
     paint(true); setDone(builtOk);
+    refreshPublish();
   }
   async function saveManual(out, note, okText, onErr) {
     try {
