@@ -807,11 +807,107 @@ async function serveShop(env, slug, method) {
   if (!m) return notFound();
   let photos = new Set();
   try { photos = await shopPhotoIds(env, slug); } catch { /* shown without photos */ }
+  // With a published website: the Shop page wears the website (its header, fonts, colors and footer).
+  const site = await env.SITES.get('site:' + slug);
+  if (site && /<main[\s>]/i.test(site)) {
+    const out = await matchedShop(env, slug, m, photos, site);
+    return new Response(method === 'HEAD' ? null : out, { headers: { ...SITE_HEADERS, 'Cache-Control': 'public, max-age=60' } });
+  }
   const { html, all } = shopPage(m, photos, slug);
   let out = await prepare(html, slug, false);
   // Google's product data goes in after the cleaning step (which removes every script tag, including this kind).
   out = out.replace('</head>', jsonLd(shopData(m.data, `https://${slug}.${ROOT}/shop`, all)) + '</head>');
   return new Response(method === 'HEAD' ? null : out, { headers: { ...SITE_HEADERS, 'Cache-Control': 'public, max-age=60' } });
+}
+
+// ---------- the Shop page, in the website's own design (owner: "the shop design needs to mimic the build") ----------
+// The published website (already made safe at publish) is reused as the frame: its <head> styles and fonts, header and
+// footer stay; what's inside <main> is replaced by the products, styled to inherit the site's fonts and colors (the
+// way Featured items does). In the menu bar "Shop" is marked as the page you're on, and links to the home page's
+// sections (#about) point back at the home page (/#about). Words, prices and links are exactly what the owner typed.
+const MATCH_CSS = (ratio, list) => `<style>
+.sgx-page{padding:48px 16px 72px;color:inherit;font:inherit}
+.sgx-page .sgx-in{max-width:1100px;margin:0 auto}
+.sgx-page h1{margin:0}
+.sgx-page .sgx-intro{margin:10px 0 0;max-width:40rem;opacity:.85}
+.sgx-page .sgx-tabs{display:flex;gap:8px;overflow-x:auto;margin:24px 0 0;padding:0 0 4px;scrollbar-width:none}
+.sgx-page .sgx-tabs a{flex:none;min-height:44px;display:inline-flex;align-items:center;padding:0 16px;border:1px solid color-mix(in srgb,currentColor 30%,transparent);border-radius:999px;color:inherit;text-decoration:none;font-weight:600}
+.sgx-page .sgx-cat{margin:40px 0 0;padding:0;scroll-margin-top:120px}
+.sgx-page .sgx-cat h2{margin:0 0 16px}
+.sgx-page .sgx-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media(min-width:700px){.sgx-page .sgx-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}}
+.sgx-page .sgx-card{display:flex;flex-direction:column;margin:0;padding:0;min-width:0;border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:12px;overflow:hidden}
+.sgx-page .sgx-card::before{content:none}
+.sgx-page .sgx-ph{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.sgx-page .sgx-ph img{flex:none;display:block;width:100%;height:auto;max-width:none;margin:0;border-radius:0;aspect-ratio:${ratio};object-fit:cover;scroll-snap-align:start}
+.sgx-page .sgx-sold-card .sgx-ph img{opacity:.55}
+.sgx-page .sgx-noph{aspect-ratio:${ratio};align-items:center;justify-content:center;background:color-mix(in srgb,currentColor 7%,transparent);font-size:2.6em;font-weight:700;opacity:.55}
+.sgx-page .sgx-hint{margin:6px 12px 0;font-size:.8em;opacity:.7}
+.sgx-page .sgx-bd{flex:1;display:flex;flex-direction:column;gap:4px;padding:12px 12px 14px;min-width:0}
+.sgx-page .sgx-bd h3{margin:0;font-size:1.05em;line-height:1.3;overflow-wrap:anywhere}
+.sgx-page .sgx-pr{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+.sgx-page .sgx-ds,.sgx-page .sgx-op{margin:0;font-size:.92em;opacity:.8;overflow-wrap:anywhere}
+.sgx-page .sgx-buy{margin-top:auto;align-self:flex-start;min-height:44px;display:inline-flex;align-items:center;padding:0 20px;border:2px solid currentColor;border-radius:999px;color:inherit;font-weight:700;text-decoration:none}
+.sgx-page .sgx-buy:hover{background:color-mix(in srgb,currentColor 12%,transparent)}
+.sgx-page .sgx-sold{margin:auto 0 0;font-weight:700;opacity:.75}
+.sgx-page .sgx-empty{margin:24px 0 0;opacity:.8}
+.sgx-page a:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+${list ? `.sgx-page .sgx-grid{grid-template-columns:minmax(0,1fr)!important;gap:12px!important}
+.sgx-page .sgx-card{flex-direction:row}
+.sgx-page .sgx-ph{flex:none;width:120px;overflow:hidden}.sgx-page .sgx-ph img{aspect-ratio:1;height:100%;min-height:120px}
+.sgx-page .sgx-ph img:not(:first-child){display:none}.sgx-page .sgx-hint{display:none}
+@media(min-width:700px){.sgx-page .sgx-ph{width:160px}.sgx-page .sgx-ph img{min-height:160px}}` : ''}
+</style>`;
+function matchedContent(m, photos) {
+  const d = m.data;
+  const look = d.look && typeof d.look === 'object' ? d.look : {};
+  const list = look.layout === 'list';
+  const ratio = look.shape === 'tall' ? '4/5' : look.shape === 'wide' ? '4/3' : '1';
+  const button = SHOP_BUTTONS.includes(d.button) ? d.button : 'Buy';
+  const pageLink = shopLink(d.link);
+  const title = txt(d.name, 60) || 'Shop';
+  const cats = (Array.isArray(d.categories) ? d.categories : []).slice(0, 20)
+    .map((c, ci) => ({ ci, name: txt(c && c.name, 60), items: (Array.isArray(c && c.items) ? c.items : []).filter((it) => it && String(it.name || '').trim()) }))
+    .filter((c) => c.items.length);
+  const all = cats.flatMap((c) => c.items.map((it) => ({ it })));
+  const pics = (it) => (Array.isArray(it.photos) ? it.photos : []).filter((id) => typeof id === 'string' && UUID.test(id) && photos.has(id)).slice(0, 3);
+  const card = (it, others) => {
+    const ph = pics(it); const name = txt(it.name, 80);
+    // An item without a photo, among items with one: a quiet placeholder keeps the cards even.
+    const initial = esc(String(it.name).trim().charAt(0).toUpperCase());
+    const imgs = !ph.length && others ? `<div class="sgx-ph sgx-noph" aria-hidden="true">${initial}</div>` : ph.length ? `<div class="sgx-ph">${ph.map((id, i) => `<img src="/shop-photos/${id}.jpg" alt="${i ? name + ', photo ' + (i + 1) : name}" loading="lazy" decoding="async" width="400" height="400">`).join('')}</div>${ph.length > 1 ? `<p class="sgx-hint">${ph.length} photos, swipe to see more</p>` : ''}` : '';
+    const link = shopLink(it.buy) || pageLink; const web = link.startsWith('https://');
+    const action = it.sold ? '<p class="sgx-sold">Sold out</p>' : link ? `<a class="sgx-buy" href="${esc(link)}"${web ? ' target="_blank" rel="noopener nofollow"' : ''}>${esc(button)}</a>` : '';
+    const opts = shopOptions(it).map((o) => `<p class="sgx-op"><b>${esc(o.label)}:</b> ${o.values.map((x) => esc(x)).join(', ')}</p>`).join('');
+    return `<li class="sgx-card${it.sold ? ' sgx-sold-card' : ''}">${imgs}<div class="sgx-bd"><h3>${name}</h3>${String(it.price || '').trim() ? `<p class="sgx-pr">${txt(it.price, 24)}</p>` : ''}${String(it.desc || '').trim() ? `<p class="sgx-ds">${txt(it.desc, 400)}</p>` : ''}${opts}${action}</div></li>`;
+  };
+  const tabs = cats.length > 1 ? `<nav class="sgx-tabs" aria-label="Categories">${cats.map((c) => `<a href="#c${c.ci}">${c.name || 'Products'}</a>`).join('')}</nav>` : '';
+  const body = cats.map((c) => `<section class="sgx-cat" id="c${c.ci}">${cats.length > 1 || c.name ? `<h2>${c.name || 'Products'}</h2>` : ''}<ul class="sgx-grid">${c.items.slice(0, 100).map((it, _, a) => card(it, !list && a.some((x) => pics(x).length))).join('')}</ul></section>`).join('');
+  const html = `<section class="sgx-page" aria-labelledby="sgx-shop-title">${MATCH_CSS(ratio, list)}<div class="sgx-in"><h1 id="sgx-shop-title">${title}</h1>${String(d.intro || '').trim() ? `<p class="sgx-intro">${txt(d.intro, 160)}</p>` : ''}${tabs}${body || '<p class="sgx-empty">Products are being updated. Please check back soon.</p>'}</div></section>`;
+  return { html, all, title };
+}
+async function matchedShop(env, slug, m, photos, site) {
+  const { html: content, all, title } = matchedContent(m, photos);
+  const ex = await siteExtras(env, slug);
+  // The menu bar gets its Shop (and Menu) button the same way the home page does; Featured items stay on the home page.
+  let out = await withExtras(site, { menu: ex.menu, shop: { feature: false, items: [] } });
+  const url = `https://${slug}.${ROOT}/shop`;
+  const siteName = (site.match(/<title>([^<]*)<\/title>/i) || ['', ''])[1].split(/\s[|·–-]\s/)[0].trim();
+  const pageTitle = (title === 'Shop' && siteName ? `Shop | ${decodeEntities(siteName)}` : decodeEntities(title)).slice(0, 120);
+  const desc = String(m.data.intro || '').trim() || `${title}: what we offer, with prices.`;
+  const head = `<link rel="canonical" href="${esc(url)}"><meta name="description" content="${esc(desc.slice(0, 160))}">`
+    + `<meta property="og:type" content="website"><meta property="og:url" content="${esc(url)}"><meta property="og:title" content="${esc(pageTitle)}"><meta name="twitter:card" content="summary">`
+    + jsonLd(shopData(m.data, url, all));
+  out = await new HTMLRewriter()
+    .on('title', { element(el) { el.setInnerContent(pageTitle); } })
+    .on('link[rel="canonical"], meta[name="description"], meta[property^="og:"], meta[name^="twitter:"], script[type="application/ld+json"]', { element(el) { el.remove(); } })
+    .on('head', { element(el) { el.append(head, { html: true }); } })
+    .on('main', { element(el) { el.setInnerContent(content, { html: true }); } })
+    // Links to the home page's own sections go back to the home page; the skip link stays on this page.
+    .on('a[href^="#"]', { element(el) { const h = el.getAttribute('href'); if (h !== '#main' && h !== '#') el.setAttribute('href', '/' + h); else if (h === '#') el.setAttribute('href', '/'); } })
+    .on('a[href="/shop"]', { element(el) { el.setAttribute('aria-current', 'page'); } })
+    .transform(new Response(out, { headers: { 'Content-Type': 'text/html' } })).text();
+  return out;
 }
 
 // ---------- making a generated page safe to host ----------
