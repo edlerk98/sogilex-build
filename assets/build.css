@@ -288,6 +288,15 @@ textarea.input { resize: vertical; line-height: 1.5; min-height: 140px; }
 .navmenu-panel a[aria-current="page"] { color: var(--lime); }
 .navmenu-panel a[aria-current="page"]::after { content: "·  here"; margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--mute); }
 .navmenu-panel [hidden] { display: none; }
+/* Wide screens: Tools as a row in the menu bar (assets/nav.js adds .navmenu-inline from 1180px). */
+.navmenu-inline { margin-right: 6px; padding-right: 6px; border-right: 1px solid var(--line); }
+.navmenu-inline > summary { display: none; }
+.navmenu-inline .navmenu-panel { position: static; flex-direction: row; align-items: center; gap: 2px; min-width: 0; padding: 0; background: none; border: 0; box-shadow: none; }
+.navmenu-inline .navmenu-panel a { width: auto; min-height: 44px; padding: 0 10px; font: 13px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mute); white-space: nowrap; }
+.navmenu-inline .navmenu-panel a:hover { color: var(--text); background: rgba(255, 255, 255, .05); }
+.navmenu-inline .navmenu-panel a[aria-current="page"] { color: var(--lime); box-shadow: inset 0 -2px 0 var(--lime); border-radius: 8px 8px 0 0; }
+.navmenu-inline .navmenu-panel a[aria-current="page"]::after { content: none; }
+.navmenu-inline .navmenu-panel a:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
 @media (max-width: 640px) {
   .navmenu > summary { padding: 0 8px; font-size: 12px; letter-spacing: .04em; }
   /* On phones the menu bar sits on its own line at the left, so both menus open to the right. */
