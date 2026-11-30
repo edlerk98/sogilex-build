@@ -401,3 +401,19 @@ textarea.input { resize: vertical; line-height: 1.5; min-height: 140px; }
 .pub-blanks[hidden] { display: none; }
 .pub-blanks p { margin: 0; flex: 1 1 260px; font-size: 14px; color: var(--text); }
 .pub-blanks .ghost { min-height: 40px; font-size: 14px; }
+
+/* Switch business (assets/switcher.js) */
+.sx-current { display: block; padding: 8px 12px 4px; font-size: 13px; color: var(--mute); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sx-current[hidden] { display: none; }
+.sx-switch { max-width: 520px; width: calc(100vw - 32px); background: #1A1022; }
+.sx-switch::backdrop { background: rgba(10, 6, 14, .72); }
+.sx-biz-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sx-biz { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.sx-biz.here { border-color: var(--lime); }
+.sx-biz-main { flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; }
+.sx-biz-name { font-weight: 600; overflow-wrap: anywhere; }
+.sx-biz-mail { font-size: 13px; color: var(--mute); overflow-wrap: anywhere; }
+.sx-biz-go { min-height: 40px; }
+.sx-biz .sx-biz-small { width: auto; min-height: 40px; padding: 0 12px; border: 1px solid var(--ctl); border-radius: 10px; background: transparent; color: var(--text); font: 14px var(--body); text-transform: none; letter-spacing: 0; cursor: pointer; }
+.sx-biz .sx-biz-small:hover { border-color: var(--text); background: rgba(255, 255, 255, .05); }
+.sx-tip { font-size: 13px; }
