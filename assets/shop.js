@@ -31,7 +31,7 @@
   let uid = null;
   let logoColor = null;
   let shop = null;
-  const blankShop = () => ({ name: '', intro: '', button: 'Buy', link: '', look: { accent: 'logo', bg: 'light', layout: 'grid', shape: 'square' }, categories: [] });
+  const blankShop = () => ({ name: '', intro: '', button: 'Buy', link: '', look: { accent: 'logo', bg: 'light', layout: 'grid', shape: 'square', home: 'show' }, categories: [] });
   function normalize(d) {
     const s = { ...blankShop(), ...(d || {}) };
     s.name = str(s.name, 60); s.intro = str(s.intro, 160);
@@ -42,6 +42,7 @@
       accent: L.accent === 'logo' || /^#[0-9a-fA-F]{6}$/.test(L.accent) ? L.accent : 'logo',
       bg: L.bg === 'dark' ? 'dark' : 'light', layout: L.layout === 'list' ? 'list' : 'grid',
       shape: ['tall', 'wide'].includes(L.shape) ? L.shape : 'square',
+      home: L.home === 'hide' ? 'hide' : 'show', // up to 6 items on the website's home page
     };
     s.categories = (Array.isArray(s.categories) ? s.categories : []).slice(0, MAX_CATS).map((c) => ({
       id: c.id || uid8(), name: str(c.name, 60),
@@ -299,6 +300,7 @@
         <div class="f"><span class="lbl">Background</span><div class="choices">${pick('bg', 'light', 'Light')}${pick('bg', 'dark', 'Dark')}</div></div>
         <div class="f"><span class="lbl">Layout</span><div class="choices">${pick('layout', 'grid', 'Grid, big photos')}${pick('layout', 'list', 'List, small photos')}</div></div>
         <div class="f"><span class="lbl">Photo shape</span><div class="choices">${pick('shape', 'square', 'Square')}${pick('shape', 'tall', 'Tall')}${pick('shape', 'wide', 'Wide')}</div></div>
+        <div class="f"><span class="lbl">On your website's home page</span><div class="choices">${pick('home', 'show', 'Show 6 items')}${pick('home', 'hide', "Don't show items")}</div><p class="hint">Your website's menu bar always gets a Shop button. "Show 6 items" also adds a few of your items above your Contact section, with photos first and sold-out items left out.</p></div>
         <div class="f"><label for="l-btn">Button text</label><select class="in" id="l-btn">${BUTTONS.map((b) => `<option${b === shop.button ? ' selected' : ''}>${b}</option>`).join('')}</select></div>
         <div class="f"><label for="l-link">Page link: where buttons go when an item has no link of its own (optional)</label><input class="in" id="l-link" value="${esc(shop.link)}" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://, mailto: or tel:"><p class="hint" id="l-hint">Your online store, booking page, email (mailto:you@yourbusiness.com) or phone (tel:+15551234567).</p></div>
         <div class="actions"><button class="btn" type="button" data-done>Done</button></div>
@@ -344,7 +346,7 @@
     }
     if (!itemCount()) return toast('Add at least one item first: tap "+ Add item".');
     open(`<h2 id="sheet-h">Put it online</h2><p class="sub">Your Shop page will be at <b>${esc(home)}.sogilex.net/shop</b>, and it updates by itself whenever you change something here.</p>
-      <p class="hint">To link to it from your website, open Websites and ask: "Add a Shop link to my menu bar that goes to /shop".</p>
+      <p class="hint">Your website gets a Shop button in its menu bar by itself, plus a few of your items on its home page (you can turn that off in Look).</p>
       <div class="actions"><button class="btn" type="button" id="o-go">Put it online</button><button class="btn btn-secondary" type="button" id="o-x">Not yet</button></div>`,
     (s) => {
       s.querySelector('#o-x').onclick = close;
