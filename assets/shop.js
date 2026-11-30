@@ -1,0 +1,321 @@
+// Sogilex Products: the owner's products (or services) in categories, for a Shop page on their website
+// (https://<name>.sogilex.net/shop, built by the Worker from this text). No AI anywhere: every name, price, size and
+// link is exactly what was typed. Selling happens on the owner's own payment page: each item may have a Buy link
+// (https only; checked here, again by the database (039 shop_check) and again by the Worker).
+// Saved like Menus: the draft in `shops`, autosaved; once the Shop is online every save updates it too.
+(() => {
+  const SUPABASE_URL = 'https://sdltqbctuieyjlujsdhj.supabase.co';
+  const PUBLISHABLE_KEY = 'sb_publishable_SLyXLfw7hZQTL_xEpofo8g_XgKZZStM'; // public by design; RLS protects data
+  const $ = (id) => document.getElementById(id);
+  const db = window.supabase.createClient(SUPABASE_URL, PUBLISHABLE_KEY, {
+    auth: window.SogilexAuth ? window.SogilexAuth.clientOptions() : { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' },
+  });
+  if (window.SogilexUpgrade) SogilexUpgrade.init(db);
+  const UP = (m) => !!(window.SogilexUpgrade && window.SogilexUpgrade.offer(m));
+  const within = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+  async function session() { try { const { data } = await within(db.auth.getSession(), 10000); return data.session; } catch { return null; } }
+
+  // Limits match 039 shop_check.
+  const MAX_CATS = 20, MAX_ITEMS = 100, MAX_PHOTOS = 3, MAX_LIST = 16;
+  const BUY_OK = /^https:\/\/[^\s<>"]+$/;
+  const newId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random())).slice(0, 8);
+  const blankItem = () => ({ id: newId(), name: '', price: '', desc: '', photos: [], sizes: [], colors: [], sold: false, buy: '' });
+  const blankShop = () => ({ name: '', intro: '', categories: [{ id: newId(), name: '', items: [blankItem()] }] });
+  let shop = blankShop();
+  let uid = null;
+  let openItem = null; // the item whose details are open in the form
+
+  function normalize(d) {
+    const s = { ...blankShop(), ...(d || {}) };
+    s.name = String(s.name || ''); s.intro = String(s.intro || '');
+    s.categories = (Array.isArray(s.categories) ? s.categories : []).slice(0, MAX_CATS).map((c) => ({
+      id: c.id || newId(), name: String(c.name || ''),
+      items: (Array.isArray(c.items) ? c.items : []).map((it) => ({
+        ...blankItem(), ...it, id: it.id || newId(),
+        photos: (Array.isArray(it.photos) ? it.photos : []).filter((x) => typeof x === 'string').slice(0, MAX_PHOTOS),
+        sizes: (Array.isArray(it.sizes) ? it.sizes : []).map(String).slice(0, MAX_LIST),
+        colors: (Array.isArray(it.colors) ? it.colors : []).map(String).slice(0, MAX_LIST),
+        sold: !!it.sold, buy: String(it.buy || ''),
+      })),
+    }));
+    if (!s.categories.length) s.categories = blankShop().categories;
+    return s;
+  }
+  const itemCount = () => shop.categories.reduce((n, c) => n + c.items.length, 0);
+  // Sizes and colors are typed as a list with commas: "S, M, L, XL".
+  const splitList = (v) => v.split(',').map((x) => x.trim().slice(0, 24)).filter(Boolean).slice(0, MAX_LIST);
+
+  // ---------- small DOM helper (same as Menus) ----------
+  function h(tag, attrs, ...kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === 'class') n.className = v;
+      else if (k === 'text') n.textContent = v;
+      else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+      else if (k === 'value') n.value = v;
+      else if (k === 'checked') n.checked = !!v;
+      else n.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) n.append(c);
+    return n;
+  }
+  function field(obj, key, attrs, tag) {
+    return h(tag || 'input', { class: 'input', ...(tag ? {} : { type: 'text' }), value: obj[key] || '', ...attrs, oninput: (e) => { obj[key] = e.target.value; changed(); } });
+  }
+
+  // ---------- photos (the account's photo library, shared with the website and menu) ----------
+  let photos = []; let photoBox = null; let photoBoxEl = null;
+  const photoLink = (id) => (photoBox && (photoBox.links[id + ':t'] || photoBox.links[id])) || null;
+  function startPhotos() {
+    if (!window.SogilexPhotos || photoBoxEl) return;
+    photoBoxEl = h('div', { class: 'm-photos' });
+    photoBox = SogilexPhotos.mount(photoBoxEl, {
+      db, uid,
+      onChange: (list) => {
+        const had = photos.length;
+        photos = list;
+        const ids = new Set(list.map((p) => p.id));
+        shop.categories.forEach((c) => c.items.forEach((it) => { it.photos = it.photos.filter((id) => ids.has(id)); }));
+        if (!had && list.length) renderEditor(); else document.querySelectorAll('.s-photo-sel').forEach((s) => s._fill && s._fill());
+        renderPreview();
+      },
+    });
+  }
+  function photoSelect(it, i) {
+    const sel = h('select', { class: 'mselect s-photo-sel', 'aria-label': `Photo ${i + 1}`, onchange: (e) => {
+      const v = e.target.value; const next = it.photos.slice(); if (v) next[i] = v; else next.splice(i, 1);
+      it.photos = next.filter(Boolean).slice(0, MAX_PHOTOS); changed(true);
+    } });
+    const fill = () => sel.replaceChildren(h('option', { value: '', text: i === 0 ? 'No photo' : 'None' }),
+      ...photos.map((p, n) => h('option', { value: p.id, selected: it.photos[i] === p.id ? true : null, text: (p.name || '').trim() || `Photo ${n + 1}` })));
+    sel._fill = fill; fill();
+    return sel;
+  }
+
+  // ---------- going online (https://<name>.sogilex.net/shop) ----------
+  let online = { can_publish: false, slug: null, site_slug: null, menu_slug: null };
+  const shopUrl = (slug) => `https://${slug}.sogilex.net/shop`;
+  async function loadOnline() {
+    try {
+      const { data, error } = await db.rpc('my_shop').abortSignal(AbortSignal.timeout(8000));
+      if (error) throw error;
+      online = data || online;
+    } catch { /* stays hidden */ }
+  }
+  function onlineSay(text, err) { const el = $('s-online-status'); if (el) { el.textContent = text; el.classList.toggle('err', !!err); } }
+  function badLinks() {
+    const bad = [];
+    shop.categories.forEach((c) => c.items.forEach((it) => { if (it.buy.trim() && !BUY_OK.test(it.buy.trim())) bad.push(it.name || 'an item'); }));
+    return bad;
+  }
+  async function publishOnline() {
+    const bad = badLinks();
+    if (bad.length) { onlineSay(`Not updated yet: the Buy link for ${bad[0]} must start with https://`, true); return false; }
+    try {
+      const { data, error } = await db.rpc('publish_shop', { p_data: clean() }).abortSignal(AbortSignal.timeout(10000));
+      if (error) throw error;
+      online.slug = data.slug;
+      onlineSay('Up to date. Changes show online within a minute.');
+      return true;
+    } catch (e) { onlineSay((e && e.message) || "Couldn't update your Shop page. Check your connection.", true); UP(e && e.message); return false; }
+  }
+  // What goes online: empty items and empty categories are left out; text trimmed.
+  function clean() {
+    return {
+      name: shop.name.trim(), intro: shop.intro.trim(),
+      categories: shop.categories.map((c) => ({
+        id: c.id, name: c.name.trim(),
+        items: c.items.filter((it) => it.name.trim()).map((it) => ({ ...it, name: it.name.trim(), price: it.price.trim(), desc: it.desc.trim(), buy: it.buy.trim() })),
+      })).filter((c) => c.items.length),
+    };
+  }
+  function onlineGroup() {
+    const status = h('p', { class: 'mhint mread-status', id: 's-online-status', role: 'status', 'aria-live': 'polite' });
+    if (!online.can_publish) {
+      return h('div', { class: 'mgroup' }, h('h3', { text: 'Your Shop page' }),
+        h('p', { class: 'mhint' }, 'A Shop page on your website comes with the Do it yourself plan and our website plans. ', h('a', { href: '../account/#sec-plan', class: 'linkbtn', text: 'See plans' })));
+    }
+    const home = online.site_slug || online.menu_slug;
+    if (!online.slug) {
+      if (!home) {
+        return h('div', { class: 'mgroup' }, h('h3', { text: 'Your Shop page' }),
+          h('p', { class: 'mhint' }, 'Your Shop page goes on your website. ', h('a', { href: '../', class: 'linkbtn', text: 'Publish your website first' }), ', then come back here.'));
+      }
+      return h('div', { class: 'mgroup' },
+        h('h3', { text: 'Your Shop page' }),
+        h('p', { class: 'mhint', text: `Your products go on their own page of your website, at ${home}.sogilex.net/shop. It updates by itself whenever you change something here.` }),
+        h('button', { type: 'button', class: 'btn mread-btn', text: 'Put my Shop online', onclick: async (e) => {
+          if (!clean().categories.length) { onlineSay('Add at least one item with a name first.', true); return; }
+          e.target.disabled = true;
+          if (await publishOnline()) renderEditor(); else e.target.disabled = false;
+        } }),
+        status);
+    }
+    const url = shopUrl(online.slug);
+    return h('div', { class: 'mgroup' },
+      h('h3', { text: 'Your Shop page' }),
+      h('p', { class: 'mhint' }, 'Live at ', h('a', { href: url, target: '_blank', rel: 'noopener', class: 'qr-test', text: url.replace('https://', '') + ' ↗' }), '. It updates by itself when you change something here.'),
+      h('p', { class: 'mhint', text: 'To link to it from your website, open Websites and ask: "Add a Shop link to my menu bar that goes to /shop".' }),
+      h('div', { class: 'mrow' },
+        h('button', { type: 'button', class: 'iconbtn danger', text: 'Take it offline', onclick: async () => {
+          if (!confirm(`Take ${url.replace('https://', '')} offline? Your products stay saved here.`)) return;
+          try { const { error } = await db.rpc('unpublish_shop'); if (error) throw error; online.slug = null; renderEditor(); }
+          catch { onlineSay("Couldn't take it offline. Try again.", true); }
+        } })),
+      status);
+  }
+
+  // ---------- the form ----------
+  function move(list, i, d) { const j = i + d; if (j < 0 || j >= list.length) return; [list[i], list[j]] = [list[j], list[i]]; changed(true); renderEditor(); }
+  function itemEditor(c, it, i) {
+    const isOpen = openItem === it.id;
+    const summary = h('div', { class: 's-item-row' },
+      h('button', { type: 'button', class: 's-item-toggle', 'aria-expanded': String(isOpen), onclick: () => { openItem = isOpen ? null : it.id; renderEditor(); } },
+        h('span', { class: 's-item-name', text: it.name.trim() || 'New item' }),
+        h('span', { class: 's-item-meta', text: [it.price.trim(), it.sold ? 'Sold out' : '', it.photos.length ? `${it.photos.length} photo${it.photos.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ') })),
+      h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Move item up', text: '↑', onclick: () => move(c.items, i, -1) }),
+      h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Move item down', text: '↓', onclick: () => move(c.items, i, 1) }),
+      h('button', { type: 'button', class: 'iconbtn danger', 'aria-label': 'Remove item', text: '×', onclick: () => {
+        if ((it.name.trim() || it.price.trim()) && !confirm(`Remove ${it.name.trim() || 'this item'}?`)) return;
+        c.items.splice(i, 1); changed(true); renderEditor();
+      } }));
+    if (!isOpen) return h('div', { class: 's-item' }, summary);
+    const id = 's-' + it.id;
+    const buyHint = h('p', { class: 'mhint', id: id + '-buyhint', text: 'Paste the link from Square, Etsy, Shopify or a Stripe payment link. Leave it empty to show no Buy button.' });
+    const buyIn = field(it, 'buy', { id: id + '-buy', maxlength: '500', inputmode: 'url', autocomplete: 'off', spellcheck: 'false', placeholder: 'https://', 'aria-describedby': id + '-buyhint' });
+    const checkBuy = () => { const v = it.buy.trim(); const bad = v && !BUY_OK.test(v); buyIn.setAttribute('aria-invalid', String(!!bad)); buyHint.textContent = bad ? 'This must be a full web address starting with https://' : 'Paste the link from Square, Etsy, Shopify or a Stripe payment link. Leave it empty to show no Buy button.'; buyHint.classList.toggle('err', !!bad); };
+    buyIn.addEventListener('input', checkBuy); buyIn.addEventListener('blur', checkBuy);
+    const listIn = (key, label, ph) => {
+      const n = h('input', { class: 'input', type: 'text', id: `${id}-${key}`, value: it[key].join(', '), placeholder: ph, maxlength: '300',
+        oninput: (e) => { it[key] = splitList(e.target.value); changed(); } });
+      return h('div', { class: 'field' }, h('label', { for: `${id}-${key}`, text: label }), n);
+    };
+    const nPhotos = Math.min(MAX_PHOTOS, it.photos.length + 1);
+    return h('div', { class: 's-item open' }, summary,
+      h('div', { class: 's-item-fields' },
+        h('div', { class: 'field' }, h('label', { for: id + '-name', text: 'Name' }), field(it, 'name', { id: id + '-name', maxlength: '80', placeholder: 'Sunset tee' })),
+        h('div', { class: 'field' }, h('label', { for: id + '-price', text: 'Price' }), field(it, 'price', { id: id + '-price', maxlength: '24', placeholder: '$24' })),
+        h('div', { class: 'field' }, h('label', { for: id + '-desc', text: 'Description (optional)' }), field(it, 'desc', { id: id + '-desc', maxlength: '400', rows: '3', placeholder: 'Soft cotton, printed in St. Louis' }, 'textarea')),
+        photos.length
+          ? h('div', { class: 'field' }, h('span', { class: 's-label', text: 'Photos (up to 3)' }), h('div', { class: 'mrow' }, [...Array(nPhotos)].map((_, n) => photoSelect(it, n))))
+          : h('p', { class: 'mhint', text: 'Add photos under "Your photos" above, then pick them here.' }),
+        listIn('sizes', 'Sizes (optional, with commas)', 'S, M, L, XL'),
+        listIn('colors', 'Colors (optional, with commas)', 'Black, White, Navy'),
+        h('label', { class: 'mini' }, h('input', { type: 'checkbox', checked: it.sold, onchange: (e) => { it.sold = e.target.checked; changed(true); renderEditor(); } }), 'Sold out'),
+        h('div', { class: 'field' }, h('label', { for: id + '-buy', text: 'Buy link (optional)' }), buyIn, buyHint)));
+  }
+  function categoryEditor(c, ci) {
+    const id = 'c-' + c.id;
+    return h('div', { class: 'mgroup s-cat' },
+      h('div', { class: 'mrow' },
+        h('label', { class: 'sr-only', for: id, text: 'Category name' }),
+        field(c, 'name', { id, maxlength: '60', placeholder: ci === 0 ? 'Graphic tees' : 'Category name' }),
+        h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Move category up', text: '↑', onclick: () => move(shop.categories, ci, -1) }),
+        h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Move category down', text: '↓', onclick: () => move(shop.categories, ci, 1) }),
+        h('button', { type: 'button', class: 'iconbtn danger', 'aria-label': 'Remove category', text: '×', onclick: () => {
+          if (c.items.some((it) => it.name.trim()) && !confirm(`Remove ${c.name.trim() || 'this category'} and its ${c.items.length} item${c.items.length > 1 ? 's' : ''}?`)) return;
+          shop.categories.splice(ci, 1); if (!shop.categories.length) shop.categories = blankShop().categories; changed(true); renderEditor();
+        } })),
+      c.items.map((it, i) => itemEditor(c, it, i)),
+      h('button', { type: 'button', class: 'btn btn-secondary s-add', text: '+ Add an item', disabled: itemCount() >= MAX_ITEMS ? true : null, onclick: () => {
+        const it = blankItem(); c.items.push(it); openItem = it.id; changed(true); renderEditor();
+        const n = document.getElementById('s-' + it.id + '-name'); if (n) n.focus();
+      } }));
+  }
+  function renderEditor() {
+    const root = $('fields');
+    const wrap = h('div', { class: 'mfields' });
+    wrap.append(h('div', { class: 'mgroup' },
+      h('h3', { text: 'Your shop' }),
+      h('div', { class: 'field' }, h('label', { for: 's-name', text: 'Heading on the Shop page' }), field(shop, 'name', { id: 's-name', maxlength: '60', placeholder: 'Shop' })),
+      h('div', { class: 'field' }, h('label', { for: 's-intro', text: 'A line under it (optional)' }), field(shop, 'intro', { id: 's-intro', maxlength: '160', placeholder: 'Printed by hand in our shop. Free pickup.' }))));
+    if (uid && photoBoxEl) {
+      wrap.append(h('div', { class: 'mgroup' },
+        h('h3', { text: 'Your photos' }),
+        h('p', { class: 'mhint', text: 'The same photo library your website and menu use (up to 60 photos). Add them here, then pick up to 3 for each item.' }),
+        photoBoxEl));
+    }
+    shop.categories.forEach((c, ci) => wrap.append(categoryEditor(c, ci)));
+    const full = itemCount() >= MAX_ITEMS;
+    wrap.append(h('div', { class: 'mrow' },
+      h('button', { type: 'button', class: 'btn btn-secondary', text: '+ Add a category', disabled: shop.categories.length >= MAX_CATS ? true : null, onclick: () => {
+        const c = { id: newId(), name: '', items: [blankItem()] }; shop.categories.push(c); openItem = c.items[0].id; changed(true); renderEditor();
+        const n = document.getElementById('c-' + c.id); if (n) n.focus();
+      } }),
+      h('span', { class: 'mini', text: `${itemCount()} of ${MAX_ITEMS} items${full ? ' (that\'s the most for now)' : ''}` })));
+    wrap.append(onlineGroup());
+    // Keep focus where it was when the form is rebuilt.
+    const had = document.activeElement && document.activeElement.id;
+    root.replaceChildren(wrap);
+    if (had && document.getElementById(had)) document.getElementById(had).focus();
+  }
+
+  // ---------- preview (the same layout the Shop page will have) ----------
+  function renderPreview() {
+    const root = $('shop-preview');
+    const cats = clean().categories;
+    const card = (it) => {
+      const img = it.photos[0] && photoLink(it.photos[0]);
+      return h('article', { class: 'shop-card' + (it.sold ? ' sold' : '') },
+        img ? h('img', { class: 'shop-img', src: img, alt: '' }) : h('div', { class: 'shop-img shop-noimg', 'aria-hidden': 'true' }),
+        h('div', { class: 'shop-body' },
+          h('h4', { text: it.name }),
+          it.price ? h('p', { class: 'shop-price', text: it.price }) : null,
+          it.desc ? h('p', { class: 'shop-desc', text: it.desc }) : null,
+          it.sizes.length ? h('p', { class: 'shop-opts', text: 'Sizes: ' + it.sizes.join(', ') }) : null,
+          it.colors.length ? h('p', { class: 'shop-opts', text: 'Colors: ' + it.colors.join(', ') }) : null,
+          it.sold ? h('p', { class: 'shop-sold', text: 'Sold out' }) : it.buy && BUY_OK.test(it.buy) ? h('span', { class: 'shop-buy', text: 'Buy' }) : null));
+    };
+    root.replaceChildren(...[
+      h('header', { class: 'shop-head' }, h('h3', { text: shop.name.trim() || 'Shop' }), shop.intro.trim() ? h('p', { text: shop.intro.trim() }) : null),
+      cats.length ? h('nav', { class: 'shop-tabs', 'aria-label': 'Categories' }, cats.map((c) => h('span', { text: c.name || 'Products' }))) : null,
+      cats.length ? cats.map((c) => h('section', { class: 'shop-cat' }, h('h4', { class: 'shop-cat-h', text: c.name || 'Products' }), h('div', { class: 'shop-grid' }, c.items.map(card))))
+        : h('p', { class: 'mhint shop-empty', text: 'Add an item with a name to see it here.' })].flat().filter(Boolean));
+  }
+
+  // ---------- saving ----------
+  let saveTimer = null; let previewTimer = null;
+  function changed(now) {
+    $('save-state').textContent = 'Saving…';
+    clearTimeout(saveTimer); saveTimer = setTimeout(save, 900);
+    clearTimeout(previewTimer); previewTimer = setTimeout(renderPreview, now ? 0 : 150);
+  }
+  async function save() {
+    if (!uid) return;
+    try {
+      const { error } = await db.from('shops').upsert({ user_id: uid, data: shop, updated_at: new Date().toISOString() }).abortSignal(AbortSignal.timeout(10000));
+      if (error) throw error;
+      $('save-state').textContent = 'Saved';
+    } catch { $('save-state').textContent = "Couldn't save. Check your connection."; return; }
+    if (online.slug) publishOnline(); // keep the Shop page in step
+  }
+  window.addEventListener('beforeunload', (e) => { if (uid && $('save-state').textContent === 'Saving…') { save(); e.preventDefault(); } });
+
+  // ---------- start ----------
+  $('signout').addEventListener('click', async () => { try { await within(db.auth.signOut(), 8000); } catch { /* cleared locally */ } location.reload(); });
+  $('pwbtn').addEventListener('click', () => { SogilexAuth.mountPasswordForm($('pw-mount'), { client: db }); $('pwdialog').showModal(); });
+  (async () => {
+    renderPreview();
+    const s = await session();
+    if (!s) {
+      $('signin').hidden = false;
+      SogilexAuth.mountSignIn($('signin-mount'), { client: db, redirectTo: location.href.split('#')[0], onSignedIn: () => location.reload() });
+      return;
+    }
+    uid = s.user.id;
+    startPhotos();
+    await loadOnline();
+    $('signout').hidden = false; $('pwbtn').hidden = false;
+    try {
+      const { data, error } = await db.from('shops').select('data').eq('user_id', uid).maybeSingle().abortSignal(AbortSignal.timeout(10000));
+      if (error) throw error;
+      if (data && data.data) shop = normalize(data.data);
+      $('save-state').textContent = data ? 'Saved' : '';
+    } catch { $('save-state').textContent = "Couldn't load your products. Refresh to try again."; }
+    openItem = shop.categories[0] && shop.categories[0].items[0] && !shop.categories[0].items[0].name ? shop.categories[0].items[0].id : null;
+    $('editor').hidden = false;
+    renderEditor();
+    renderPreview();
+  })();
+})();

@@ -1,0 +1,40 @@
+/* Sogilex Products: the form (built on Menus' styles) and the preview of the Shop page. */
+.shop-studio { grid-template-columns: minmax(0, 480px) minmax(0, 1fr); }
+.shop-studio .brief { position: static; }
+@media (max-width: 900px) { .shop-studio { grid-template-columns: minmax(0, 1fr); } }
+
+.s-cat > .mrow > .input { font-weight: 600; }
+.s-item { border: 1px solid var(--line); border-radius: 12px; background: rgba(18, 10, 24, .5); }
+.s-item.open { border-color: var(--ctl); }
+.s-item-row { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 4px; }
+.s-item-toggle { flex: 1; min-width: 0; min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
+  padding: 6px 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font: 15px var(--body); text-align: left; cursor: pointer; }
+.s-item-toggle:hover { background: rgba(255, 255, 255, .04); }
+.s-item-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.s-item-meta { font-size: 12px; color: var(--mute); }
+.s-item-fields { display: flex; flex-direction: column; gap: 12px; padding: 4px 14px 14px; }
+.s-item-fields textarea.input { min-height: 72px; resize: vertical; font: inherit; padding: 10px 12px; }
+.s-label { font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--mute); }
+.s-add { align-self: flex-start; }
+.mhint.err, #s-online-status.err { color: var(--warn); }
+.input[aria-invalid="true"] { border-color: var(--warn); }
+
+/* The preview: a light page, like the real Shop page */
+.shop-sheet { background: #FBF8F2; color: #221A26; border-radius: 12px; padding: 22px; margin: 0 14px 14px; min-height: 300px; font-family: var(--body); }
+.shop-head h3 { margin: 0; font-family: var(--head); font-weight: 600; font-size: 26px; }
+.shop-head p { margin: 6px 0 0; color: #5E4D63; }
+.shop-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 6px; }
+.shop-tabs span { padding: 6px 12px; border-radius: 999px; border: 1px solid #D8CFDC; font-size: 13px; }
+.shop-cat { margin-top: 18px; }
+.shop-cat-h { margin: 0 0 10px; font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: #5E4D63; }
+.shop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; }
+.shop-card { border: 1px solid #E6DEE8; border-radius: 12px; overflow: hidden; background: #fff; display: flex; flex-direction: column; }
+.shop-card.sold .shop-img { opacity: .55; }
+.shop-img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; background: #EFE9F1; }
+.shop-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.shop-body h4 { margin: 0; font-size: 15px; font-weight: 600; }
+.shop-price { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.shop-desc, .shop-opts { margin: 0; font-size: 13px; color: #5E4D63; }
+.shop-sold { margin: 4px 0 0; font-size: 13px; font-weight: 600; color: #9A2E4A; }
+.shop-buy { margin-top: auto; align-self: flex-start; padding: 7px 16px; border-radius: 999px; background: #221A26; color: #fff; font-weight: 600; font-size: 14px; }
+.shop-empty { color: #5E4D63; }
