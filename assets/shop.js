@@ -30,6 +30,9 @@
 
   let uid = null;
   let logoColor = null;
+  let logoData = null;  // the business's logo (data: URL), for the website preview
+  let siteHtml = null;  // the published website (042 my_site_html), for "On your website"
+  let view = 'page';    // 'page' = the Shop page; 'site' = the items on their own website
   let shop = null;
   const blankShop = () => ({ name: '', intro: '', button: 'Buy', link: '', look: { accent: 'logo', bg: 'light', layout: 'grid', shape: 'square', home: 'show' }, categories: [] });
   function normalize(d) {
@@ -54,11 +57,13 @@
         }
         return { id: it.id || uid8(), name: str(it.name, 80), price: str(it.price, 24), desc: str(it.desc, 400),
           photos: (Array.isArray(it.photos) ? it.photos : []).filter((x) => typeof x === 'string').slice(0, MAX_PHOTOS),
-          options: options.filter((o) => o.label.trim() && o.values.length).slice(0, MAX_OPTIONS), sold: !!it.sold, buy: str(it.buy, 500) };
+          options: options.filter((o) => o.label.trim() && o.values.length).slice(0, MAX_OPTIONS), sold: !!it.sold, buy: str(it.buy, 500),
+          example: !!it.example };
       }),
     }));
     // A brand-new shop starts with one category, ready for its first item.
     if (!s.categories.length) s.categories = [{ id: uid8(), name: 'Products', items: [] }];
+    s.noExamples = !!s.noExamples;
     return s;
   }
   const itemCount = () => shop.categories.reduce((n, c) => n + c.items.length, 0);
@@ -87,7 +92,7 @@
       const link = it.buy || shop.link;
       const img = it.photos[0] && thumb(it.photos[0]) ? `<img src="${esc(thumb(it.photos[0]))}" alt="">` : '<span>Add a photo</span>';
       return `<button class="card${it.sold ? ' sold' : ''}" type="button" data-edit="${c.id}|${it.id}" aria-label="Change ${esc(it.name)}">
-        <span class="edit-chip" aria-hidden="true">Edit</span><span class="ph">${img}</span>
+        <span class="edit-chip" aria-hidden="true">Edit</span>${it.example ? '<span class="ex-chip">Example</span>' : ''}<span class="ph">${img}</span>
         <span class="bd"><span class="nm">${esc(it.name)}</span>${it.price ? `<span class="pr">${esc(it.price)}</span>` : ''}${it.desc ? `<span class="ds">${esc(it.desc)}</span>` : ''}
         ${it.options.map((o) => `<span class="op"><b>${esc(o.label)}:</b> ${esc(o.values.join(', '))}</span>`).join('')}
         ${it.sold ? '<span class="sold-l">Sold out</span>' : link && LINK_OK.test(link) ? `<span class="buy">${esc(shop.button)}</span>` : ''}</span></button>`;
@@ -95,6 +100,7 @@
     root.innerHTML = `
       <h1 class="s-title editable" tabindex="0" role="button" data-page aria-label="Change the page title">${esc(shop.name || 'Shop')}</h1>
       <p class="s-intro editable${shop.intro ? '' : ' s-intro-empty'}" tabindex="0" role="button" data-page>${esc(shop.intro || 'Add a line about your shop')}</p>
+      ${hasExamples() ? `<div class="ex-note"><p><b>These are examples</b>, so you can see how your page will look. Tap one to make it yours: change the name, price and photo, then Save. Examples are never put online.</p><button type="button" class="ex-rm" data-rmex>Remove examples</button></div>` : ''}
       <nav class="tabs" aria-label="Categories">${shop.categories.length > 1 ? shop.categories.map((c) => `<button class="tab" type="button" data-jump="${c.id}">${esc(c.name || 'Products')}</button>`).join('') : ''}
         <button class="tab add" type="button" data-addcat${shop.categories.length >= MAX_CATS ? ' disabled' : ''}>+ Category</button></nav>
       ${shop.categories.map((c) => `<section class="cat" id="cat-${c.id}">
@@ -102,6 +108,124 @@
         <div class="grid">${c.items.map((it) => card(c, it)).join('')}
           <button class="add-card" type="button" data-add="${c.id}"${itemCount() >= MAX_ITEMS ? ' disabled' : ''}>${itemCount() >= MAX_ITEMS ? '100 items is the most for now' : '+ Add item'}</button></div></section>`).join('')}`;
     paintBar();
+    if (view === 'site') paintSite();
+  }
+
+
+  // ---------- example items: a new Shop starts with a few, so it never opens empty ----------
+  // Picked from what the business is (words on its website and the page title). Each is marked "Example", borrows a
+  // photo the website already uses, and is never put online (clean() leaves them out). Tapping one and pressing Save
+  // makes it the owner's own; "Remove examples" clears them for good (noExamples).
+  const realCount = () => shop.categories.reduce((n, c) => n + c.items.filter((i) => !i.example).length, 0);
+  const hasExamples = () => shop.categories.some((c) => c.items.some((i) => i.example));
+  const EXAMPLES = [
+    [/cigar|tobacco|humidor|smoke shop|hookah|vape/, { Cigars: [['House Robusto', '$9', 'Medium body, smooth draw. Our everyday favorite.'], ['Maduro Toro', '$12', 'Dark wrapper, notes of cocoa and espresso.'], ['Connecticut Churchill', '$11', 'Mild and creamy, a great first cigar.']], Accessories: [['Double-blade cutter', '$25', 'Clean, even cuts every time.'], ['Triple-flame torch lighter', '$35', '']] }],
+    [/salon|barber|hair|nail|spa\b|lash|brow|massage|beauty|tattoo/, { Services: [['Haircut', '$30', 'Wash, cut and style.'], ['Beard trim', '$15', 'Shape-up and hot towel.'], ['Color', 'From $75', 'Ask us about your shade.']], Products: [['Styling cream', '$18', '']] }],
+    [/photograph|portrait|wedding|session|studio/, { Sessions: [['Mini session', '$150', '20 minutes, 10 edited photos.'], ['Family session', '$300', 'One hour, 40 edited photos.'], ['Print package', '$75', 'Five 8×10 prints.']] }],
+    [/lawn|landscap|mow|hvac|heating|cooling|plumb|clean|roof|handyman|pest|pressure wash|electric|paint|pool|tree|gutter|repair|install/, { Services: [['Standard visit', 'From $75', 'We come out, take a look and fix what we can that day.'], ['Seasonal checkup', '$129', 'Keeps small problems from turning into big ones.'], ['Gift certificate', '$50', '']] }],
+    [/restaurant|grill|diner|cafe|café|coffee|bakery|pizza|taco|bbq|barbecue|kitchen|bistro|brew|pub|tavern|bar\b|deli|food|catering/, { 'Take some home': [['Gift card', '$25', 'For friends, family or yourself.'], ['Logo T-shirt', '$22', 'Soft cotton, sizes S to XXL.'], ['Catering tray', 'From $89', 'Feeds about 10. Order a day ahead.']] }],
+  ];
+  const DEFAULT_EXAMPLES = { Products: [['Best seller', '$25', 'What customers come back for.'], ['New arrival', '$30', 'Just in.'], ['Gift card', '$25', '']] };
+  function addExamples() {
+    const words = ((siteHtml ? new DOMParser().parseFromString(siteHtml, 'text/html').body.textContent : '') + ' ' + shop.name).toLowerCase();
+    const set = (EXAMPLES.find(([re]) => re.test(words)) || [null, DEFAULT_EXAMPLES])[1];
+    // Photos the website already uses come first (they show this business), then the rest of the photo library.
+    const onSite = siteHtml ? [...new Set([...siteHtml.matchAll(/sogilex:photo:([0-9a-f-]{36})/g)].map((m) => m[1]))] : [];
+    const pics = [...onSite, ...library.map((p) => p.id)].filter((id, i, a) => a.indexOf(id) === i && library.some((p) => p.id === id) && thumb(id));
+    let n = 0;
+    const cats = Object.entries(set).map(([name, rows]) => ({ id: uid8(), name, items: rows.map(([nm, price, desc]) => ({ id: uid8(), name: nm, price, desc, photos: pics[n] ? [pics[n++]] : (n++, []), options: [], sold: false, buy: '', example: true })) }));
+    const only = shop.categories.length === 1 && !shop.categories[0].items.length && (!shop.categories[0].name || shop.categories[0].name === 'Products');
+    if (only) shop.categories = cats;
+    else shop.categories[0].items.push(...cats.flatMap((c) => c.items));
+  }
+
+  // ---------- "On your website": the owner's own published site, with the Shop button and their items on it ----------
+  // The same placement the Worker uses when it serves the site (worker/sites.js, withExtras): "Shop" in the first
+  // menu bar just before its Contact/Reserve-style button, and up to 6 items just before the Contact section.
+  // Shown in a sandboxed frame with no scripts; the site's own photos and logo come from the owner's private links.
+  let siteSize = 'computer'; let siteSpot = 'items';
+  function setView(v) {
+    view = v;
+    document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
+    $('shop').hidden = v !== 'page'; $('site-view').hidden = v !== 'site';
+    if (v === 'site') paintSite();
+  }
+  function featuredFor() {
+    const open = shop.categories.flatMap((c, ci) => c.items.filter((it) => !it.sold).map((it) => ({ ci, it })));
+    const photo = (it) => (it.photos[0] && links[it.photos[0]]) || null;
+    const withPhoto = open.filter(({ it }) => photo(it));
+    const pick = withPhoto.length >= 3 ? withPhoto.slice(0, 6) : open.slice(0, 6);
+    const total = shop.categories.reduce((n, c) => n + c.items.length, 0);
+    const ratio = shop.look.shape === 'tall' ? '4/5' : shop.look.shape === 'wide' ? '4/3' : '1';
+    const cards = pick.map(({ it }) => { const ph = withPhoto.length >= 3 ? photo(it) : null; return `<li><a href="#">${ph ? `<img src="${esc(ph)}" alt="">` : ''}<span class="sgx-n">${esc(it.name)}</span>${it.price ? `<span class="sgx-p">${esc(it.price)}</span>` : ''}</a></li>`; }).join('');
+    return `<section class="sgx-shop" id="sgx-shop" aria-labelledby="sgx-shop-h"><style>
+.sgx-shop{padding:56px 16px;color:inherit;font:inherit}.sgx-shop .sgx-in{max-width:1100px;margin:0 auto}.sgx-shop h2{margin:0}
+.sgx-shop .sgx-i{margin:8px 0 0;max-width:40rem;opacity:.85}
+.sgx-shop ul{list-style:none;margin:24px 0 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media(max-width:699px){.sgx-shop li:nth-child(n+5){display:none}}
+@media(min-width:700px){.sgx-shop ul{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}}
+.sgx-shop li{margin:0;padding:0;min-width:0}.sgx-shop li::before{content:none}
+.sgx-shop li a{display:flex;flex-direction:column;gap:4px;height:100%;color:inherit;text-decoration:none;border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:12px;overflow:hidden;padding-bottom:12px}
+.sgx-shop img{display:block;width:100%;height:auto;aspect-ratio:${ratio};object-fit:cover;margin:0 0 6px;max-width:none;border-radius:0}
+.sgx-shop .sgx-n{padding:0 12px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}.sgx-shop li a:not(:has(img)) .sgx-n{padding-top:12px}
+.sgx-shop .sgx-p{padding:0 12px;opacity:.85}
+.sgx-shop .sgx-all{display:inline-flex;align-items:center;min-height:44px;margin-top:24px;padding:10px 22px;border:2px solid currentColor;border-radius:999px;color:inherit;font-weight:700;text-decoration:none}
+</style><div class="sgx-in"><h2 id="sgx-shop-h">${esc(shop.name || 'Shop')}</h2>${shop.intro ? `<p class="sgx-i">${esc(shop.intro)}</p>` : ''}<ul>${cards}</ul><a class="sgx-all" href="#">${total > pick.length ? `See all ${total} items` : 'Visit the shop'} →</a></div></section>`;
+  }
+  function siteDoc() {
+    let h = siteHtml.split('sogilex:logo').join(logoData || 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=');
+    if (window.SogilexPhotos) h = SogilexPhotos.fill(h, links);
+    const doc = new DOMParser().parseFromString(h, 'text/html');
+    doc.querySelectorAll('script, iframe, object, embed').forEach((el) => el.remove());
+    const already = [...doc.querySelectorAll('a[href]')].some((a) => /^(https?:\/\/[^/]+)?\/shop\/?([#?].*)?$/i.test(a.getAttribute('href')));
+    const nav = doc.querySelector('nav');
+    if (nav && !already) {
+      const items = [...nav.querySelectorAll('li')];
+      const target = items.find((li) => li.querySelector('a[href^="#contact"], a[class*="cta"], a[class*="btn"], a[class*="button"]'));
+      const ul = nav.querySelector('ul');
+      const a = doc.createElement('a'); a.href = '#'; a.textContent = 'Shop'; a.className = 'sgx-new';
+      if (target) { const li = doc.createElement('li'); li.append(a); target.before(li); }
+      else if (ul) { const li = doc.createElement('li'); li.append(a); ul.append(li); }
+      else nav.append(a);
+    }
+    if (shop.look.home !== 'hide' && shop.categories.some((c) => c.items.some((i) => !i.sold))) {
+      const tpl = doc.createElement('template'); tpl.innerHTML = featuredFor();
+      const sec = tpl.content.firstElementChild;
+      const contact = doc.getElementById('contact'); const main = doc.querySelector('main');
+      if (contact) contact.before(sec); else if (main) main.append(sec); else doc.body.append(sec);
+    }
+    // A preview: nothing in it goes anywhere, and the new parts are pointed out.
+    const st = doc.createElement('style');
+    st.textContent = 'a,button,input,textarea,select{pointer-events:none!important}.sgx-new{outline:2px dashed #FF9A4D!important;outline-offset:4px;border-radius:4px}#sgx-shop{outline:3px dashed #FF9A4D;outline-offset:-10px}';
+    doc.head.append(st);
+    return '<!doctype html>' + doc.documentElement.outerHTML;
+  }
+  function paintSiteButtons() {
+    document.querySelectorAll('#site-view [data-size]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.size === siteSize)));
+    document.querySelectorAll('#site-view [data-spot]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.spot === siteSpot)));
+  }
+  function scrollSite() {
+    const f = $('site-frame'); const d = f && f.contentDocument; if (!d) return;
+    const sec = d.getElementById('sgx-shop');
+    // Leave room for the site's own sticky or fixed header, so it doesn't cover the items.
+    const bar = [...d.querySelectorAll('header, nav, body > div')].find((el) => /sticky|fixed/.test(d.defaultView.getComputedStyle(el).position));
+    const y = siteSpot === 'items' && sec ? sec.getBoundingClientRect().top + d.defaultView.scrollY - (bar ? bar.offsetHeight : 0) - 12 : 0;
+    d.defaultView.scrollTo(0, Math.max(0, y));
+  }
+  function paintSite() {
+    const box = $('site-view'); if (!box) return;
+    paintSiteButtons();
+    const note = $('site-note'); const f = $('site-frame');
+    if (!siteHtml) {
+      f.hidden = true; $('site-tools').hidden = true;
+      note.innerHTML = online.site_slug ? "Your website couldn't be loaded right now. Refresh to try again." : 'Publish your website first, and you\'ll see your items on it right here. <a href="../">Open Websites</a>';
+      return;
+    }
+    f.hidden = false; $('site-tools').hidden = false;
+    note.innerHTML = `This is <b>your website</b> with your Shop added: a <b>Shop</b> button in the menu bar${shop.look.home === 'hide' ? '' : ' and a few of your items above your Contact section'} (outlined in orange here only). It updates whenever you save.${hasExamples() ? ' Examples show here so you can see the look, but they never go online.' : ''}`;
+    f.style.width = siteSize === 'phone' ? '390px' : '100%';
+    f.onload = () => scrollSite();
+    f.srcdoc = siteDoc();
   }
 
   // ---------- saving and going online ----------
@@ -121,7 +245,7 @@
   // What goes online: text trimmed, empty categories left out.
   function clean() {
     return { name: shop.name.trim(), intro: shop.intro.trim(), button: shop.button, link: shop.link.trim(), look: { ...shop.look },
-      categories: shop.categories.map((c) => ({ id: c.id, name: c.name.trim(), items: c.items.map((it) => ({ ...it, options: it.options.map((o) => ({ label: o.label.trim(), values: o.values })) })) })).filter((c) => c.items.length) };
+      categories: shop.categories.map((c) => ({ id: c.id, name: c.name.trim(), items: c.items.filter((it) => !it.example).map(({ example, ...it }) => ({ ...it, options: it.options.map((o) => ({ label: o.label.trim(), values: o.values })) })) })).filter((c) => c.items.length) };
   }
   async function save(msg) {
     say('Saving…');
@@ -243,6 +367,7 @@
           if (it.buy && !LINK_OK.test(it.buy)) { const n = s.querySelector('#i-buy'); n.setAttribute('aria-invalid', 'true'); const h = s.querySelector('#i-buy-hint'); h.textContent = 'Use a link starting with https://, or mailto: or tel:'; h.classList.add('err'); n.focus(); return; }
           it.name = it.name.trim().slice(0, 80); it.price = it.price.trim().slice(0, 24); it.desc = it.desc.trim().slice(0, 400);
           it.options = optText.map((o) => ({ label: o.label.trim().slice(0, 24), values: splitList(o.values) })).filter((o) => o.label && o.values.length);
+          it.example = false; // saved by the owner: it's theirs now
           cat.items = cat.items.filter((i) => i.id !== it.id);
           if (orig && where === catId) cat.items.splice(idx, 0, it); else shop.categories.find((c) => c.id === where).items.push(it);
           close(); render(); save(`Saved "${it.name}".`);
@@ -344,7 +469,7 @@
       return open(`<h2 id="sheet-h">Put it online</h2><p class="sub">Your Shop page goes on your website, so publish your website first. Then come back and press Put online.</p>
         <div class="actions"><a class="btn" href="../">Open Websites</a><button class="btn btn-secondary" type="button" id="o-x">Close</button></div>`, (s) => { s.querySelector('#o-x').onclick = close; });
     }
-    if (!itemCount()) return toast('Add at least one item first: tap "+ Add item".');
+    if (!realCount()) return toast(hasExamples() ? 'Make at least one example your own first: tap it, change it and press Save.' : 'Add at least one item first: tap "+ Add item".');
     open(`<h2 id="sheet-h">Put it online</h2><p class="sub">Your Shop page will be at <b>${esc(home)}.sogilex.net/shop</b>, and it updates by itself whenever you change something here.</p>
       <p class="hint">Your website gets a Shop button in its menu bar by itself, plus a few of your items on its home page (you can turn that off in Look).</p>
       <div class="actions"><button class="btn" type="button" id="o-go">Put it online</button><button class="btn btn-secondary" type="button" id="o-x">Not yet</button></div>`,
@@ -356,7 +481,8 @@
 
   // ---------- wiring ----------
   $('shop').addEventListener('click', (e) => {
-    const t = e.target.closest('[data-edit],[data-add],[data-page],[data-cat],[data-addcat],[data-jump]'); if (!t || t.disabled) return;
+    const t = e.target.closest('[data-edit],[data-add],[data-page],[data-cat],[data-addcat],[data-jump],[data-rmex]'); if (!t || t.disabled) return;
+    if (t.dataset.rmex !== undefined) { shop.categories.forEach((c) => { c.items = c.items.filter((i) => !i.example); }); shop.noExamples = true; render(); return save('Removed the examples.'); }
     if (t.dataset.edit) { const [c, i] = t.dataset.edit.split('|'); return editItem(c, i); }
     if (t.dataset.add) return editItem(t.dataset.add, null);
     if (t.dataset.page !== undefined) return editPage();
@@ -366,6 +492,9 @@
   });
   $('shop').addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.page !== undefined) { e.preventDefault(); editPage(); } });
   $('look-btn').onclick = editLook;
+  document.querySelectorAll('[data-view]').forEach((b) => { b.onclick = () => setView(b.dataset.view); });
+  $('site-view').addEventListener('click', (e) => { const t = e.target.closest('[data-size],[data-spot]'); if (!t) return;
+    if (t.dataset.size) { siteSize = t.dataset.size; paintSite(); } else { siteSpot = t.dataset.spot; scrollSite(); paintSiteButtons(); } });
   $('online-btn').onclick = putOnline;
   $('tip-x').onclick = () => { $('shop-tip').hidden = true; try { localStorage.setItem('sogilex:shop-tip', '1'); } catch { /* fine */ } };
   try { if (localStorage.getItem('sogilex:shop-tip')) $('shop-tip').hidden = true; } catch { /* fine */ }
@@ -385,14 +514,16 @@
     }
     uid = s.user.id;
     $('signout').hidden = false; $('pwbtn').hidden = false;
-    try { if (window.SogilexBrand) { const kit = await SogilexBrand.load(db, uid); logoColor = kit && Array.isArray(kit.colors) && /^#[0-9a-fA-F]{6}$/.test(kit.colors[0]) ? kit.colors[0] : null; } } catch { /* no logo color */ }
+    try { if (window.SogilexBrand) { const kit = await SogilexBrand.load(db, uid); logoColor = kit && Array.isArray(kit.colors) && /^#[0-9a-fA-F]{6}$/.test(kit.colors[0]) ? kit.colors[0] : null; logoData = kit && typeof kit.logo === 'string' && kit.logo.startsWith('data:image/') ? kit.logo : null; } } catch { /* no logo color */ }
     await Promise.all([loadOnline(), loadPhotos()]);
+    if (online.site_slug) { try { const { data, error } = await db.rpc('my_site_html').abortSignal(AbortSignal.timeout(15000)); if (error) throw error; siteHtml = typeof data === 'string' ? data : null; } catch { siteHtml = null; } }
     try {
       const { data, error } = await db.from('shops').select('data').eq('user_id', uid).maybeSingle().abortSignal(AbortSignal.timeout(10000));
       if (error) throw error;
       shop = normalize(data && data.data);
       say(data ? 'Saved' : '');
     } catch { shop = normalize(null); say("Couldn't load your items. Refresh to try again."); }
+    if (!itemCount() && !shop.noExamples) addExamples();
     $('editor').hidden = false;
     fitBar();
     render();
