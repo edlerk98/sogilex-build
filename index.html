@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="canonical" href="https://build.sogilex.com/">
 <title>Sogilex Build · describe it, get the website</title>
 <meta name="description" content="Describe a website in a sentence or two and Sogilex Build writes it for you as a single file you can download and host anywhere.">
 <meta name="theme-color" content="#120A18">
@@ -34,7 +35,7 @@
           <a href="invoices/">Invoices</a>
         </div>
       </details>
-      <a href="#how">How it works</a>
+      <a class="nav-extra" href="#how">How it works</a>
       <a href="#limits">Privacy &amp; limits</a>
       <details class="navmenu navmenu-right">
         <summary>Account</summary>
@@ -65,13 +66,13 @@
 
       <div id="signin" class="stack" hidden>
         <h2 class="panel-h">Sign in to build</h2>
-        <p class="muted">Use your password, or get a code by email. It's the same Sogilex account you use for Menus and Flyers.</p>
+        <p class="muted">Use your password, or get a code by email. One Sogilex account works with every tool.</p>
         <div id="signin-mount"></div>
       </div>
 
       <form id="brief" class="stack" hidden novalidate>
         <div class="panel-row">
-          <h2 class="panel-h">Your brief</h2>
+          <h2 class="panel-h">About your business</h2>
           <span class="quota" id="quota" aria-live="polite"></span>
         </div>
         <div class="field">
@@ -119,7 +120,7 @@
           </div>
         </fieldset>
         <div class="field">
-          <label for="accent">Accent colour</label>
+          <label for="accent">Brand color</label>
           <div class="accent-row">
             <input id="accent" type="color" value="#c8f169">
             <div class="swatches" role="group" aria-label="Accent presets">
@@ -262,7 +263,7 @@
   <section id="how" class="wrap block" aria-labelledby="how-h">
     <h2 id="how-h">How it works</h2>
     <ol class="steps">
-      <li><span class="n">01</span><h3>Describe</h3><p>A sentence or two about what the site is for, plus a style and a colour.</p></li>
+      <li><span class="n">01</span><h3>Describe</h3><p>A sentence or two about what the site is for, plus a style and a color.</p></li>
       <li><span class="n">02</span><h3>Watch it build</h3><p>Claude, Anthropic's AI, designs the page and writes it while you watch the preview fill in.</p></li>
       <li><span class="n">03</span><h3>Download</h3><p>One self-contained HTML file. Host it anywhere: GitHub Pages, Netlify, your own server.</p></li>
     </ol>

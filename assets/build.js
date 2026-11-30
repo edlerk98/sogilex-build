@@ -122,7 +122,7 @@
     [...(kit.colors || [])].reverse().forEach((c) => {
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'logo-swatch'; b.style.setProperty('--c', c); b.dataset.c = c;
-      b.setAttribute('aria-label', `Logo colour ${c}`); b.title = `From your logo: ${c}`;
+      b.setAttribute('aria-label', `Logo color ${c}`); b.title = `From your logo: ${c}`;
       b.addEventListener('click', () => { $('accent').value = c.toLowerCase(); $('accent-auto').checked = false; });
       box.prepend(b);
     });
@@ -607,7 +607,7 @@
     ['Bigger headline', 'Make the main headline at the top of the page noticeably bigger and bolder, and make sure it still fits on a 360px-wide phone without breaking words.' + KEEP],
     ['More breathing room', 'Add more white space: more space between sections and around headings and paragraphs, so the page feels calmer and easier to read.' + KEEP],
     ['Simpler', 'Make the design simpler and calmer: remove decorative effects such as gradients, shadows, glows, patterns and animations, and use at most two colours plus neutrals.' + KEEP],
-    ['Use my logo colours', null],
+    ['Use my logo colors', null],
   ];
   function renderQuick() {
     const box = $('quick-btns');

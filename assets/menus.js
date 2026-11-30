@@ -59,7 +59,7 @@
     ['mustard', 'Mustard', '#1C1A17', '#F4EFE6', '#B8B0A2', '#F2B705'],
     ['ketchup', 'Ketchup', '#FFF8EE', '#2A1712', '#6E5248', '#C8281E'],
   ];
-  const LAYOUTS = [['centered', 'Centered'], ['left', 'Left-aligned'], ['leaders', 'Dotted lines'], ['banner', 'Colour bands'], ['bold', 'Bold']];
+  const LAYOUTS = [['centered', 'Centered'], ['left', 'Left-aligned'], ['leaders', 'Dotted lines'], ['banner', 'Color bands'], ['bold', 'Bold']];
   // Ready-made looks: one click sets fonts, colours, layout and border together.
   const LOOKS = [
     ['Bold grill', { font: 'heavy', palette: 'ketchup', layout: 'bold', border: 'none' }],
@@ -507,7 +507,7 @@
       h('p', { class: 'mhint', text: 'Or mix your own below. Every combination is designed to look good and stay easy to read.' }),
       h('div', { class: 'choice-label', text: 'Fonts' }),
       h('div', { class: 'choices' }, FONTS.map(([id, label, family]) => choice('font', id, label, { cls: 'font-choice', style: `font-family:${family}` }))),
-      h('div', { class: 'choice-label', text: 'Colours' }),
+      h('div', { class: 'choice-label', text: 'Colors' }),
       h('div', { class: 'choices' }, palettes.map(([id, label, bg, , , accent]) => choice('palette', id, h('span', { class: 'pal' },
         h('i', { style: `background:${bg}` }), h('i', { style: `background:${accent}` })), { cls: 'pal-choice', title: label }))),
       h('div', { class: 'choice-label', text: 'Layout' }),
@@ -559,7 +559,7 @@
           field(sec, 'price', { id: `m-setp-${si}`, class: 'input pamount', maxlength: '16', placeholder: '95' })) : null,
         sec.kind === 'set' ? h('p', { class: 'mhint', text: 'Dishes in a set have no prices of their own. For a wine pairing, use "+ add-ons for the whole section" (e.g. Wine pairing 60).' }) : null,
         sec.kind === 'specials' ? h('p', { class: 'mhint', text: 'Prints in a box so it stands out. Good for happy hour, daily specials or a combo deal.' }) : null,
-        sec.kind === 'normal' ? h('label', { class: 'mini' }, h('input', { type: 'checkbox', checked: sec.feature, onchange: (e) => { sec.feature = e.target.checked; changed(); } }), 'Feature this section (coloured panel, bigger heading): best for one or two signature sections') : null,
+        sec.kind === 'normal' ? h('label', { class: 'mini' }, h('input', { type: 'checkbox', checked: sec.feature, onchange: (e) => { sec.feature = e.target.checked; changed(); } }), 'Feature this section (colored panel, bigger heading): best for one or two signature sections') : null,
         field(sec, 'note', { maxlength: '300', placeholder: sec.kind === 'set' ? 'Note, e.g. Five courses, served to the whole table' : 'Note under the section (optional), e.g. Served with rice', 'aria-label': 'Section note' }),
         items,
         h('div', { class: 'mrow' },

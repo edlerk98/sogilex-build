@@ -414,7 +414,7 @@
         labelled('b-terms', 'Usual payment terms', h('select', { class: 'mselect', onchange: (e) => { profile.terms = Number(e.target.value); saveProfile(); } },
           TERMS.map(([n, t]) => h('option', { value: String(n), selected: termsDays() === n ? true : null, text: t })))),
         labelled('b-tax', 'Usual tax rate % (optional)', taxIn)),
-      h('div', { class: 'choice-label', text: 'Colour' }),
+      h('div', { class: 'choice-label', text: 'Color' }),
       h('div', { class: 'choices' }, accents.map(([id, hex]) => h('button', { type: 'button', class: 'choice inv-swatch', 'aria-pressed': String((profile.accent || 'harbor') === id),
         'aria-label': id === 'logo' ? 'From my logo' : id, title: id === 'logo' ? 'From my logo' : id, onclick: () => { profile.accent = id; saveProfile(); renderEditor(); } },
       h('i', { style: `background:${hex}` }), id === 'logo' ? ' Logo' : null))));

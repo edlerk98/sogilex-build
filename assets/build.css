@@ -212,6 +212,8 @@ textarea.input { resize: vertical; line-height: 1.5; min-height: 140px; }
 @media (max-width: 520px) {
   nav { flex-wrap: wrap; }
   nav a, .navbtn { padding: 0 8px; font-size: 12px; letter-spacing: .04em; }
+  /* "How it works" is the section right below; on phones the header keeps to two rows without it. */
+  nav .nav-extra { display: none; }
 }
 
 /* Change your site: chat edits */
