@@ -208,5 +208,5 @@ window.SogilexPhotos = (() => {
     return { refresh, render, get photos() { return photos; }, get links() { return map; } };
   }
 
-  return { mount, list, links, fill, inline, idsIn, TAG, BLANK };
+  return { mount, list, links, fill, inline, idsIn, TAG, BLANK, add: addOne }; // add: Products uploads a photo straight from an item
 })();
