@@ -545,7 +545,18 @@ const txt = (v, max) => esc(String(v == null ? '' : v).slice(0, max || 400).trim
 function menuPage(m, photos) {
   const d = m.data;
   // Only photos that were copied for this menu are shown; the id is checked against that list, never trusted.
-  const pic = (id, cls, alt) => (typeof id === 'string' && photos && photos.has(id) ? `<img class="${cls}" src="/menu-photos/${id}.jpg" alt="${alt}" loading="lazy">` : '');
+  // Whole photos (default since 2026-12-01) keep their own shape (r, saved with the menu); "fill" is the classic strip.
+  // Zoom and focus come from the owner's Adjust; every number is checked and clamped here.
+  const whole = d.photoFit !== 'fill';
+  const num = (v, lo, hi, dflt) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : dflt);
+  const pic = (id, cls, alt, adj) => {
+    if (!(typeof id === 'string' && photos && photos.has(id))) return '';
+    const a = adj && typeof adj === 'object' ? adj : {};
+    const z = num(a.zoom, 100, 300, 100), x = num(a.x, 0, 100, 50), y = num(a.y, 0, 100, 50), r = num(a.r, 0.25, 4, 0);
+    const css = `object-position:${x}% ${y}%;transform:scale(${z / 100});transform-origin:${x}% ${y}%`;
+    const box = whole && r ? `aspect-ratio:${r.toFixed(4)};width:min(100%, calc(var(--H) * ${r.toFixed(4)}))` : '';
+    return `<div class="${cls} ph${whole && r ? ' whole' : ''}"${box ? ` style="${box}"` : ''}><img src="/menu-photos/${id}.jpg" alt="${alt}" loading="lazy" style="${css}"></div>`;
+  };
   const colors = Array.isArray(m.colors) ? m.colors.filter((c) => /^#[0-9a-fA-F]{6}$/.test(c)) : [];
   const pal = d.palette === 'logo' && colors[0] ? ['#FBF8F2', '#221C18', '#6B5D52', darkenForLight(colors[0])] : (MENU_PALETTES[d.palette] || MENU_PALETTES.cream);
   const [body, head, tf, ls] = MENU_FONTS[d.font] || MENU_FONTS.classic;
@@ -572,7 +583,7 @@ function menuPage(m, photos) {
     const name = String(s.name || '').trim();
     if (!items && !name) return '';
     const sp = set && String(s.price || '').trim() ? `<span class="pr">${price(s.price)}</span>` : '';
-    return `<section class="sec${s.kind === 'specials' ? ' specials' : ''}${set ? ' set' : ''}">${name || sp ? `<h2><span>${txt(name, 60)}</span>${sp}</h2>` : ''}${pic(s.photo, 'sp', txt(name, 60))}${String(s.note || '').trim() ? `<p class="nt">${txt(s.note, 300)}</p>` : ''}${items ? `<ul>${items}</ul>` : ''}${extras(s.extras)}</section>`;
+    return `<section class="sec${s.kind === 'specials' ? ' specials' : ''}${set ? ' set' : ''}">${name || sp ? `<h2><span>${txt(name, 60)}</span>${sp}</h2>` : ''}${pic(s.photo, 'sp', txt(name, 60), s.photoAdj)}${String(s.note || '').trim() ? `<p class="nt">${txt(s.note, 300)}</p>` : ''}${items ? `<ul>${items}</ul>` : ''}${extras(s.extras)}</section>`;
   }).join('');
   const f = d.footer || {};
   const contact = [f.address, f.phone].map((x) => txt(x, 200)).filter(Boolean).join(' · ');
@@ -610,10 +621,11 @@ ul{list-style:none;margin:0;padding:0}
 footer.mf{text-align:center;color:var(--mu);font-size:14px;border-top:1px solid var(--rule);padding-top:16px}
 footer.mf p{margin:3px 0}
 a{color:var(--ac)}
-.hero{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:14px;margin:18px 0 0}
-.sp{display:block;width:100%;aspect-ratio:2/1;object-fit:cover;border-radius:10px;margin:0 0 12px}
+.hero{--H:420px;display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:14px;margin:18px 0 0}
+.sp{--H:320px;display:block;width:100%;aspect-ratio:2/1;object-fit:cover;border-radius:10px;margin:0 0 12px}
+.ph{position:relative;overflow:hidden}.ph>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}.ph.whole{margin-inline:auto}
 </style></head><body><main>
-<header>${logo}<h1>${title}</h1>${d.showTagline !== false && String(d.tagline || '').trim() ? `<p class="tl">${txt(d.tagline, 100)}</p>` : ''}${pic(d.hero, 'hero', 'Food at ' + title)}</header>
+<header>${logo}<h1>${title}</h1>${d.showTagline !== false && String(d.tagline || '').trim() ? `<p class="tl">${txt(d.tagline, 100)}</p>` : ''}${pic(d.hero, 'hero', 'Food at ' + title, d.heroAdj)}</header>
 ${sections || '<p>This menu is being updated. Please check back soon.</p>'}
 ${legend || contact || String(f.hours || '').trim() ? `<footer class="mf">${legend ? `<p>${legend}</p>` : ''}${String(f.hours || '').trim() ? `<p>${txt(f.hours, 160)}</p>` : ''}${contact ? `<p>${contact}</p>` : ''}</footer>` : ''}
 </main></body></html>`;

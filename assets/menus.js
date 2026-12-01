@@ -89,14 +89,20 @@
     ['taqueria', 'Taqueria & food truck', { font: 'modern', palette: 'sage', layout: 'left', border: 'none', pages: 1, showCurrency: true },
       [['Tacos', 'normal', 'Add'], ['Burritos'], ['Plates'], ['Sides'], ['Drinks']]],
   ];
+  const num = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d);
+  const adjOf = (a) => { a = a && typeof a === 'object' ? a : {}; return { zoom: num(a.zoom, 100, 300, 100), x: num(a.x, 0, 100, 50), y: num(a.y, 0, 100, 50), r: num(a.r, 0.25, 4, 0) }; };
   // Fill in anything an older saved menu doesn't have, and keep the shapes right.
   function normalize(m) {
     const ex = (e) => (e && Array.isArray(e.list) ? { lead: String(e.lead || ''), list: e.list.map((x) => ({ name: String(x.name || ''), price: String(x.price || '') })) } : null);
     m.pages = m.pages === 2 ? 2 : 1;
     m.qr = { url: String((m.qr && m.qr.url) || ''), label: String((m.qr && m.qr.label) || '') };
     m.hero = typeof m.hero === 'string' && m.hero ? m.hero : null;
+    // Photos (2026-12-01): whole (own shape, nothing cut off; the default) or filling a fixed strip; each photo's
+    // zoom and focus point, and its shape (r = width / height, so the online menu can keep it whole too).
+    m.photoFit = m.photoFit === 'fill' ? 'fill' : 'whole';
+    m.heroAdj = adjOf(m.heroAdj);
     m.sections = (m.sections || []).map((sec) => ({
-      name: '', note: '', price: '', ...sec, feature: !!sec.feature, photo: typeof sec.photo === 'string' && sec.photo ? sec.photo : null,
+      name: '', note: '', price: '', ...sec, feature: !!sec.feature, photo: typeof sec.photo === 'string' && sec.photo ? sec.photo : null, photoAdj: adjOf(sec.photoAdj),
       kind: KINDS.some(([k]) => k === sec.kind) ? sec.kind : 'normal',
       extras: ex(sec.extras),
       items: (sec.items || []).map((it) => ({ name: '', desc: '', tags: [], ...it, prices: it.prices && it.prices.length ? it.prices : [{ label: '', amount: '' }], extras: ex(it.extras) })),
@@ -170,8 +176,56 @@
   let photos = []; let photoBox = null; let photoBoxEl = null;
   const photoUrl = (id) => (photoBox && photoBox.links[id]) || null;
   const photoName = (id) => { const p = photos.find((x) => x.id === id); return p ? (p.name || '').trim() : ''; };
+  const ratioOf = (pid) => { const p = photos.find((x) => x.id === pid); return p && p.width && p.height ? Math.min(4, Math.max(0.25, p.width / p.height)) : 0; };
+  const photoCss = (a) => `object-position:${a.x}% ${a.y}%;transform:scale(${a.zoom / 100});transform-origin:${a.x}% ${a.y}%`;
+  // The printed menu's photo: "whole" keeps the photo's own shape inside the spot's height (--H), "fill" is the
+  // classic strip, cropped. Zoom and focus work in both.
+  function menuPhoto(pid, a, cls, alt) {
+    const url = photoUrl(pid); if (!url) return null;
+    const r = a.r || ratioOf(pid) || 4 / 3;
+    const whole = menu.photoFit === 'whole';
+    return h('div', { class: `${cls} m-ph ${whole ? 'whole' : 'fill'}`, style: whole ? `aspect-ratio:${r.toFixed(4)};width:min(100%, calc(var(--H) * ${r.toFixed(4)}))` : null },
+      h('img', { src: url, alt, style: photoCss(a) }));
+  }
+  let adjusting = null; // 'hero' or a section index
+  function adjustPanel(obj, key, tag) {
+    const a = obj[key + 'Adj']; const pid = obj[key];
+    const r = menu.photoFit === 'whole' ? (a.r || ratioOf(pid) || 4 / 3) : (tag === 'hero' ? 3.2 : 4.5);
+    const img = h('img', { src: photoUrl(pid) || '', alt: '', draggable: 'false', style: photoCss(a) });
+    const frame = h('div', { class: 'm-adj-frame', tabindex: '0', role: 'application', 'aria-label': 'Drag the photo, or use the arrow keys, to choose what shows', style: `aspect-ratio:${r.toFixed(3)}` }, img);
+    const zoom = h('input', { type: 'range', class: 'm-adj-zoom', min: '100', max: '300', step: '5', value: String(a.zoom), 'aria-label': 'Zoom' });
+    const pct = h('span', { class: 'mini', text: a.zoom + '%' });
+    const apply = () => { img.setAttribute('style', photoCss(a)); pct.textContent = a.zoom + '%'; changed(); };
+    zoom.addEventListener('input', () => { a.zoom = +zoom.value; apply(); });
+    let drag = null;
+    frame.addEventListener('pointerdown', (e) => { drag = { px: e.clientX, py: e.clientY, x: a.x, y: a.y }; frame.setPointerCapture(e.pointerId); e.preventDefault(); });
+    frame.addEventListener('pointermove', (e) => {
+      if (!drag) return; const k = 100 / (a.zoom / 100);
+      a.x = Math.min(100, Math.max(0, Math.round(drag.x - (e.clientX - drag.px) / frame.clientWidth * k)));
+      a.y = Math.min(100, Math.max(0, Math.round(drag.y - (e.clientY - drag.py) / frame.clientHeight * k)));
+      apply();
+    });
+    const end = () => { drag = null; };
+    frame.addEventListener('pointerup', end); frame.addEventListener('pointercancel', end);
+    frame.addEventListener('keydown', (e) => {
+      const m = { ArrowLeft: [-2, 0], ArrowRight: [2, 0], ArrowUp: [0, -2], ArrowDown: [0, 2] }[e.key]; if (!m) return;
+      e.preventDefault(); a.x = Math.min(100, Math.max(0, a.x + m[0])); a.y = Math.min(100, Math.max(0, a.y + m[1])); apply();
+    });
+    return h('div', { class: 'm-adj' },
+      h('p', { class: 'mini', text: 'Drag to choose what shows, and zoom in to crop tighter.' }), frame,
+      h('div', { class: 'mrow' }, h('span', { class: 'mini', text: 'Zoom' }), zoom, pct),
+      h('div', { class: 'mrow' },
+        h('button', { type: 'button', class: 'iconbtn', text: 'Reset', onclick: () => { a.zoom = 100; a.x = 50; a.y = 50; zoom.value = '100'; apply(); } }),
+        h('button', { type: 'button', class: 'iconbtn', text: 'Done', onclick: () => { adjusting = null; renderEditor(); } })));
+  }
+  const adjustBtn = (obj, key, tag) => (obj[key] ? h('button', { type: 'button', class: 'iconbtn', 'aria-pressed': String(adjusting === tag), text: adjusting === tag ? 'Close' : 'Adjust',
+    onclick: () => { adjusting = adjusting === tag ? null : tag; renderEditor(); } }) : null);
   function photoSelect(obj, key, id) {
-    const sel = h('select', { class: 'mselect m-photo-sel', id, onchange: (e) => { obj[key] = e.target.value || null; changed(); } });
+    const sel = h('select', { class: 'mselect m-photo-sel', id, onchange: (e) => {
+      obj[key] = e.target.value || null;
+      obj[key + 'Adj'] = { zoom: 100, x: 50, y: 50, r: obj[key] ? ratioOf(obj[key]) : 0 };
+      changed(true);
+    } });
     const fill = () => {
       sel.replaceChildren(h('option', { value: '', text: 'None' }),
         ...photos.map((p, i) => h('option', { value: p.id, selected: obj[key] === p.id ? true : null, text: p.name.trim() || `Photo ${i + 1}` })));
@@ -486,7 +540,11 @@
       wrap.append(h('div', { class: 'mgroup' },
         h('h3', { text: 'Food photos' }),
         h('p', { class: 'mhint', text: 'Your own photos (the same ones your website uses). Pick one for the top of the menu, and one for any section you like. Photos look best with the Bold layout.' }),
-        h('div', { class: 'mrow' }, h('label', { class: 'mini', for: 'm-hero' }, 'Big photo at the top'), photoSelect(menu, 'hero', 'm-hero')),
+        h('div', { class: 'choice-label', text: 'Show photos' }),
+        h('div', { class: 'choices' }, [['whole', 'Whole photos'], ['fill', 'Fill a strip (crops edges)']].map(([id, l]) => h('button', { type: 'button', class: 'choice', 'aria-pressed': String(menu.photoFit === id),
+          onclick: () => { menu.photoFit = id; changed(true); } }, l))),
+        h('div', { class: 'mrow' }, h('label', { class: 'mini', for: 'm-hero' }, 'Big photo at the top'), photoSelect(menu, 'hero', 'm-hero'), adjustBtn(menu, 'hero', 'hero')),
+        adjusting === 'hero' && menu.hero ? adjustPanel(menu, 'hero', 'hero') : null,
         photoBoxEl));
     }
 
@@ -553,7 +611,9 @@
           h('select', { class: 'mselect', id: `m-kind-${si}`, onchange: (e) => { sec.kind = e.target.value; changed(true); } },
             KINDS.map(([k, label]) => h('option', { value: k, selected: sec.kind === k ? true : null }, label))),
           uid && photos.length ? h('label', { class: 'mini', for: `m-photo-${si}` }, 'Photo') : null,
-          uid && photos.length ? photoSelect(sec, 'photo', `m-photo-${si}`) : null),
+          uid && photos.length ? photoSelect(sec, 'photo', `m-photo-${si}`) : null,
+          uid && photos.length ? adjustBtn(sec, 'photo', si) : null),
+        adjusting === si && sec.photo ? adjustPanel(sec, 'photo', si) : null,
         sec.kind === 'set' ? h('div', { class: 'mprice' },
           h('label', { class: 'mini', for: `m-setp-${si}` }, 'Price for the whole set'),
           field(sec, 'price', { id: `m-setp-${si}`, class: 'input pamount', maxlength: '16', placeholder: '95' })) : null,
@@ -675,8 +735,8 @@
     if (setPrice) {
       el.append(h('div', { class: 'm-sethead' }, h('h2', {}, h('span', { class: 'm-sec-t', text: name })), h('span', { class: 'm-dots', 'aria-hidden': 'true' }), h('span', { class: 'm-price', text: priceText(sec.price) })));
     } else if (name) el.append(h('h2', {}, h('span', { class: 'm-sec-t', text: cont ? `${name}, continued` : name })));
-    const photo = !cont && sec.photo ? photoUrl(sec.photo) : null;
-    if (photo) el.append(h('img', { class: 'm-sec-photo', src: photo, alt: photoName(sec.photo) || name }));
+    const photo = !cont && sec.photo ? menuPhoto(sec.photo, sec.photoAdj, 'm-sec-photo', photoName(sec.photo) || name) : null;
+    if (photo) el.append(photo);
     if (!cont && sec.note.trim()) el.append(h('p', { class: 'm-note', text: sec.note.trim() }));
     return el;
   }
@@ -714,14 +774,14 @@
       page.style.setProperty('--m-muted', muted); page.style.setProperty('--m-accent', accent);
       page.style.setProperty('--m-on', onAccent(accent, ink, bg));
       if (i === 0) {
-        const hero = menu.hero ? photoUrl(menu.hero) : null;
+        const hero = menu.hero ? menuPhoto(menu.hero, menu.heroAdj, 'm-hero', photoName(menu.hero) || 'Food photo') : null;
         page.append(h('header', { class: 'm-head' + (hero ? ' has-hero' : '') },
           h('div', { class: 'm-head-text' },
             menuLogo().logo && menu.showLogo ? h('span', { class: 'm-logo-tile' }, h('img', { class: 'm-logo', src: menuLogo().logo, alt: (menu.name.trim() || 'Restaurant') + ' logo' })) : null,
             h('h1', { class: 'm-name', text: menu.name.trim() || 'Your restaurant' }),
             menu.showTagline && menu.tagline.trim() ? h('p', { class: 'm-tagline', text: menu.tagline.trim() }) : null,
             h('div', { class: 'm-rule' })),
-          hero ? h('img', { class: 'm-hero', src: hero, alt: photoName(menu.hero) || 'Food photo' }) : null));
+          hero));
       } else if (menu.name.trim()) {
         page.append(h('header', { class: 'm-head m-head-small' }, h('p', { class: 'm-name-small', text: menu.name.trim() })));
       }
