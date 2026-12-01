@@ -116,6 +116,7 @@ window.SogilexAuth = (() => {
       '.sx-auth .sx-link{background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer;min-height:32px}',
       '.sx-auth .sx-code{letter-spacing:.3em;font-variant-numeric:tabular-nums;font-size:20px}',
       '.sx-auth .sx-note{margin:0;font-size:14px;opacity:.8}',
+      '.sx-auth .sx-new{font-size:16px;opacity:1}',
       '.sx-auth .sx-captcha{min-height:65px}',
     ].join('\n') }));
   }
@@ -163,6 +164,9 @@ window.SogilexAuth = (() => {
     setStatus(status, check.failed && check.failed() ? "The security check didn't load. Check your connection and refresh the page." : 'One moment: finish the security check above the button.', 'err');
     return true;
   }
+
+  // "No account with this email" from the account service when it was told not to create one (shouldCreateUser: false).
+  const noAccount = (err) => /signups? not allowed|user not found/i.test(String((err && err.message) || '')) || (err && err.code === 'otp_disabled');
 
   function setStatus(el, text, kind) { el.textContent = text; el.className = 'status' + (kind ? ' ' + kind : ''); }
 
@@ -222,7 +226,7 @@ window.SogilexAuth = (() => {
         const check = botCheck();
         form = h('form', { class: 'sx-auth', novalidate: true },
           email.el, check.el, btn, status,
-          h('p', { class: 'sx-note', text: 'New here? The same code creates your Sogilex account.' }),
+          h('p', { class: 'sx-note', text: "New here? We'll check the email, then you can create your Sogilex account." }),
           h('div', { class: 'sx-links' }, link('Sign in with a password', () => { state.email = email.input.value.trim(); go('password'); })));
         form.addEventListener('submit', async (e) => {
           e.preventDefault();
@@ -230,12 +234,37 @@ window.SogilexAuth = (() => {
           if (needCheck(check, status)) return;
           btn.disabled = true; setStatus(status, 'Sending…');
           try {
+            // Never create an account here: a mistyped email would quietly become a new, empty account
+            // (owner, 2026-11-30: "+cigars101" instead of "+cigar" made his site look gone). Ask first.
             const { error } = await within(client.auth.signInWithOtp({
               email: email.input.value.trim(),
+              options: { emailRedirectTo: opts.redirectTo || location.href.split('#')[0], shouldCreateUser: false, captchaToken: check.token() },
+            }), 15000);
+            state.email = email.input.value.trim();
+            if (error && noAccount(error)) { go('new'); return; }
+            if (error) throw error;
+            go('verify');
+          } catch (err) { setStatus(status, friendly(err, "Couldn't send the code."), 'err'); btn.disabled = false; check.reset(); }
+        });
+      } else if (state.mode === 'new') {
+        // No account has this email: create one only when the person says so.
+        const btn = h('button', { class: btnClass, type: 'submit', text: 'Yes, create my account' });
+        const check = botCheck();
+        form = h('form', { class: 'sx-auth', novalidate: true },
+          h('p', { class: 'sx-note sx-new' }, "We don't have a Sogilex account for ", h('strong', { text: state.email }), '. Is it spelled right?'),
+          h('p', { class: 'sx-note', text: 'Already have an account? Check the email for a typo, or one extra letter.' }),
+          check.el, btn, status,
+          h('div', { class: 'sx-links' }, link('Change the email', () => go('code'))));
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          if (needCheck(check, status)) return;
+          btn.disabled = true; setStatus(status, 'Creating your account and sending a code…');
+          try {
+            const { error } = await within(client.auth.signInWithOtp({
+              email: state.email,
               options: { emailRedirectTo: opts.redirectTo || location.href.split('#')[0], shouldCreateUser: true, captchaToken: check.token() },
             }), 15000);
             if (error) throw error;
-            state.email = email.input.value.trim();
             go('verify');
           } catch (err) { setStatus(status, friendly(err, "Couldn't send the code."), 'err'); btn.disabled = false; check.reset(); }
         });
