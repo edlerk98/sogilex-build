@@ -30,7 +30,7 @@
     v: 1, starter: POSTS ? 'deal' : 'event', size: POSTS ? 'square' : 'letter', font: 'modern', palette: 'cream', layout: 'poster', showLogo: true, showBiz: true,
     kicker: '', headline: '', sub: '', offer: '', when: '', where: '', details: [''], cta: '', fine: '',
     biz: { name: '', phone: '', website: '', address: '' }, qr: { url: '', label: '' }, caption: '', tone: 'friendly',
-    photos: [], photo: null,
+    photos: [], photo: null, photoFit: 'whole', photoSize: 'auto', photoPos: 'below', photoArr: '',
   });
 
   // Same curated fonts and colours as Menus (every palette passes WCAG AA).
@@ -120,6 +120,12 @@
       .map((x) => ({ id: x.id, zoom: num(x.zoom, 100, 300, 100), x: num(x.x, 0, 100, 50), y: num(x.y, 0, 100, 50) }))
       .filter((x, i, a) => a.findIndex((y) => y.id === x.id) === i);
     out.photo = out.photos[0] ? out.photos[0].id : null; // kept for anything that still reads one photo
+    // How the photos sit (2026-12-01): whole photos (their own shape, nothing cut off) or filling the space; size;
+    // where on the flyer; and the arrangement for 2-4 photos.
+    if (!['whole', 'fill'].includes(out.photoFit)) out.photoFit = 'whole';
+    if (!['auto', 's', 'm', 'l'].includes(out.photoSize)) out.photoSize = 'auto';
+    if (!['above', 'below', 'bottom'].includes(out.photoPos)) out.photoPos = 'below';
+    if (typeof out.photoArr !== 'string') out.photoArr = '';
     out.caption = typeof out.caption === 'string' ? out.caption.slice(0, 2200) : '';
     if (!CAPTION_TONES.some(([id]) => id === out.tone)) out.tone = 'friendly';
     return out;
@@ -156,6 +162,48 @@
   // ---------- the flyer's photos: choose up to 4, put them in order, zoom and choose what shows ----------
   const photoStyle = (x) => `object-position:${x.x}% ${x.y}%;transform:scale(${x.zoom / 100});transform-origin:${x.x}% ${x.y}%`;
   let adjusting = null; // index of the photo being adjusted
+  // Arrangements by number of photos: [id, label]; the first is the default.
+  const ARRANGE = { 2: [['row', 'Side by side'], ['column', 'Stacked']], 3: [['feature', 'One big + two'], ['row', 'In a row'], ['column', 'Stacked']],
+    4: [['grid', 'Grid'], ['row', 'In a row'], ['feature', 'One big + three']] };
+  const arrangement = (n) => (ARRANGE[n] ? (ARRANGE[n].some(([id]) => id === flyer.photoArr) ? flyer.photoArr : ARRANGE[n][0][0]) : 'single');
+  const ratioOf = (id) => { const p = photos.find((x) => x.id === id); const r = p && p.width && p.height ? p.width / p.height : 4 / 3; return Math.min(4, Math.max(0.25, r)); };
+  // The photos box. "Fill": a fixed-height box the photos share (edges cropped). "Whole": each photo keeps its own
+  // shape and the group is sized so nothing is cut off: the widest it can be without going taller than the box
+  // (--H, set from the photo size). Widths come from the photos' real proportions, so no measuring is needed.
+  function photoBlock(shown, alt) {
+    const n = shown.length; const arr = arrangement(n); const whole = flyer.photoFit === 'whole';
+    const G = 'var(--pg)';
+    const cell = (x, i, extra) => h('div', { class: 'f-ph', 'data-i': String(i), style: extra || null },
+      h('img', { src: x.url, alt: photoName(x.id) || alt || 'Photo', style: photoStyle(x) }));
+    const cls = `f-photo f-photos n${n} arr-${arr} ${whole ? 'whole' : 'fill'} pos-${flyer.photoPos}`;
+    if (!whole) return h('div', { class: cls }, shown.map((x, i) => cell(x, i)));
+    const a = shown.map((x) => ratioOf(x.id));
+    const sum = (xs) => xs.reduce((p, q) => p + q, 0);
+    const gaps = (k) => (k > 0 ? ` + ${k} * ${G}` : '');
+    const box = (width, kids, extra) => h('div', { class: cls, style: `width:min(100%, calc(${width}))` + (extra || '') }, kids);
+    if (n === 1 || arr === 'row') {
+      return box(`var(--H) * ${sum(a).toFixed(4)}${gaps(n - 1)}`, shown.map((x, i) => cell(x, i, `flex:${a[i].toFixed(4)} 1 0;aspect-ratio:${a[i].toFixed(4)}`)));
+    }
+    if (arr === 'column') {
+      const inv = sum(a.map((r) => 1 / r));
+      return box(`(var(--H) - ${n - 1} * ${G}) / ${inv.toFixed(4)}`, shown.map((x, i) => cell(x, i, `aspect-ratio:${a[i].toFixed(4)}`)), ';flex-direction:column');
+    }
+    if (arr === 'grid') { // two rows of two, each row as wide as it can be at half the height
+      const rows = [[0, 1], [2, 3]];
+      return h('div', { class: cls, style: 'width:100%;flex-direction:column;align-items:center' }, rows.map((r) => {
+        const rs = sum(r.map((i) => a[i]));
+        return h('div', { class: 'f-row-ph', style: `width:min(100%, calc((var(--H) - ${G}) / 2 * ${rs.toFixed(4)} + ${G}))` },
+          r.map((i) => cell(shown[i], i, `flex:${a[i].toFixed(4)} 1 0;aspect-ratio:${a[i].toFixed(4)}`)));
+      }));
+    }
+    // feature: the first photo big, the others stacked beside it, each in its own shape. At full height H the big
+    // one is a1*H wide and the stack k*(H - gaps) wide (k = 1 / sum of 1/ratio), so both columns are H tall.
+    const rest = a.slice(1); const k = 1 / sum(rest.map((r) => 1 / r)); const g = rest.length - 1;
+    return box(`var(--H) * ${(a[0] + k).toFixed(4)} + ${G} - ${(k * g).toFixed(4)} * ${G}`, [
+      cell(shown[0], 0, `flex:${a[0].toFixed(4)} 1 0;aspect-ratio:${a[0].toFixed(4)}`),
+      h('div', { class: 'f-side-ph', style: `flex:${k.toFixed(4)} 1 0` }, shown.slice(1).map((x, j) => cell(x, j + 1, `aspect-ratio:${rest[j].toFixed(4)}`))),
+    ]);
+  }
   function paintPhotoPicker() {
     const box = $('f-photo-pick'); if (!box) return;
     const thumb = (id) => (photoBox && (photoBox.links[id + ':t'] || photoBox.links[id])) || '';
@@ -176,7 +224,17 @@
       h('div', { class: 'f-lib-grid' }, lib.map((p, i) => h('button', { type: 'button', class: 'f-lib-ph', disabled: full ? true : null, 'aria-label': `Add ${p.name.trim() || 'photo ' + (i + 1)} to the ${NOUN}`,
         onclick: () => { if (flyer.photos.length >= MAX_PHOTOS) return; flyer.photos.push({ id: p.id, zoom: 100, x: 50, y: 50 }); flyer.photo = flyer.photos[0].id; changed(); paintPhotoPicker(); } },
         thumb(p.id) ? h('img', { src: thumb(p.id), alt: '' }) : h('span', { text: p.name.trim() || `Photo ${i + 1}` }))))) : null;
-    box.replaceChildren(...[chosen.length ? row : null, adjusting !== null && chosen[adjusting] ? adjustPanel(adjusting) : null, picks].filter(Boolean));
+    box.replaceChildren(...[chosen.length ? row : null, chosen.length ? photoSettings(chosen.length) : null, adjusting !== null && chosen[adjusting] ? adjustPanel(adjusting) : null, picks].filter(Boolean));
+  }
+  function photoSettings(n) {
+    const choice = (key, id, label) => h('button', { type: 'button', class: 'choice', 'aria-pressed': String((key === 'photoArr' ? arrangement(n) : flyer[key]) === id),
+      onclick: () => { flyer[key] = id; changed(); paintPhotoPicker(); } }, label);
+    const group = (label, key, opts) => h('div', { class: 'f-set' }, h('div', { class: 'choice-label', text: label }), h('div', { class: 'choices' }, opts.map(([id, l]) => choice(key, id, l))));
+    return h('div', { class: 'f-sets' },
+      group('Show', 'photoFit', [['whole', 'Whole photos'], ['fill', 'Fill the space (crops edges)']]),
+      ARRANGE[n] ? group('Arrange', 'photoArr', ARRANGE[n]) : null,
+      group('Size', 'photoSize', [['auto', 'Auto (fills free space)'], ['s', 'Small'], ['m', 'Medium'], ['l', 'Large']]),
+      group('Where', 'photoPos', [['above', 'Above the headline'], ['below', 'Below the headline'], ['bottom', 'At the bottom']]));
   }
   function movePhoto(i, d) {
     const a = flyer.photos; [a[i], a[i + d]] = [a[i + d], a[i]];
@@ -188,7 +246,7 @@
   function adjustPanel(i) {
     const x = flyer.photos[i];
     const slot = $('sheets') && $('sheets').querySelector(`.f-ph[data-i="${i}"]`);
-    const ratio = slot && slot.offsetHeight ? slot.offsetWidth / slot.offsetHeight : 4 / 3;
+    const ratio = flyer.photoFit === 'whole' ? ratioOf(x.id) : slot && slot.offsetHeight ? slot.offsetWidth / slot.offsetHeight : 4 / 3;
     const img = h('img', { src: photoUrl(x.id) || '', alt: '', draggable: 'false', style: photoStyle(x) });
     const frame = h('div', { class: 'f-adj-frame', tabindex: '0', role: 'application', 'aria-label': 'Drag the photo, or use the arrow keys, to choose what shows', style: `aspect-ratio:${ratio.toFixed(3)}` }, img);
     const zoom = h('input', { type: 'range', class: 'f-adj-zoom', min: '100', max: '300', step: '5', value: String(x.zoom), 'aria-label': 'Zoom' });
@@ -568,18 +626,31 @@
     const mid = h('div', { class: 'f-mid' });
     // 1 photo: one big; 2: side by side; 3: one big and two stacked; 4: a grid. Each keeps its own zoom and focus.
     const shown = flyer.photos.map((x) => ({ ...x, url: photoUrl(x.id) })).filter((x) => x.url);
-    const photo = shown.length ? h('div', { class: 'f-photo f-photos n' + shown.length },
-      shown.map((x, i) => h('div', { class: 'f-ph', 'data-i': String(i) },
-        h('img', { src: x.url, alt: photoName(x.id) || t(flyer.headline) || 'Photo', style: photoStyle(x) })))) : null;
-    if (photo) page.classList.add('has-photo');
-    if (flyer.layout === 'block') inner.append(h('div', { class: 'f-band' }, brand, hero), photo || '');
-    else { if (brand) inner.append(brand); mid.append(...[hero, photo].filter(Boolean)); }
-    mid.append(...[offer, info, details, cta].filter(Boolean));
+    const photo = shown.length ? photoBlock(shown, t(flyer.headline)) : null;
+    if (photo) page.classList.add('has-photo', 'photo-' + flyer.photoPos);
+    // Where the photos go: above the headline, right below it (the classic spot), or at the bottom.
+    const pos = flyer.photoPos;
+    if (flyer.layout === 'block') inner.append(h('div', { class: 'f-band' }, brand, pos === 'above' ? photo : null, hero), pos === 'below' && photo ? photo : '');
+    else { if (brand) inner.append(brand); mid.append(...(pos === 'above' ? [photo, hero] : pos === 'below' ? [hero, photo] : [hero]).filter(Boolean)); }
+    mid.append(...[offer, info, details, cta, pos === 'bottom' ? photo : null].filter(Boolean));
     inner.append(mid);
     if (foot) inner.append(foot);
     if (TRIAL()) inner.append(h('p', { class: 'f-mark', text: SogilexUpgrade.MARK }));
     page.append(inner);
     return page;
+  }
+  // Photo size: Small / Medium / Large, or Auto: the biggest photos that still fit with the text at full size (so
+  // free space on the page goes to the photos), then the usual shrinking if even small photos don't fit.
+  const PHOTO_SIZES = { s: 2.2, m: 3.1, l: 4.4 };
+  const AUTO_SIZES = [6.2, 5.4, 4.8, 4.2, 3.7, 3.1, 2.6, 2.2];
+  function fitWithPhotos(page) {
+    if (!page.classList.contains('has-photo')) return fit(page);
+    const set = (v) => page.style.setProperty('--ph', v + 'in');
+    if (flyer.photoSize !== 'auto') { set(PHOTO_SIZES[flyer.photoSize]); return fit(page); }
+    page.style.setProperty('--s', '1');
+    for (const v of AUTO_SIZES) { set(v); if (fits(page)) return { ok: true, s: 1 }; }
+    set(AUTO_SIZES[AUTO_SIZES.length - 1]);
+    return fit(page);
   }
   // Shrink everything a step at a time until it fits the page and no word sticks out sideways.
   const STEPS = [1, 0.94, 0.88, 0.82, 0.76, 0.7, 0.64, 0.58];
@@ -610,7 +681,7 @@
     const page = makeFlyer();
     sheets.replaceChildren(page);
     sheets.style.transform = 'none';
-    const r = fit(page);
+    const r = fitWithPhotos(page);
     const fitEl = $('fit');
     fitEl.classList.toggle('warn', !r.ok);
     fitEl.textContent = !r.ok ? 'Too much text for this size. Shorten the headline or remove a detail.'

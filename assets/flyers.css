@@ -95,27 +95,30 @@
 .layout-left .f-mid { margin-top: 0; }
 .layout-left .f-foot { margin-top: auto; }
 /* the photo: a fixed height that shrinks with the text, so fitting never waits for the image to load */
-.f-photo { display: block; width: 100%; height: calc(3.1in * var(--s)); object-fit: cover; border-radius: 8pt; }
-.size-square .f-photo { height: calc(2.3in * var(--s)); }
+.f-photo { --k: 1; --H: calc(var(--ph, 3.1in) * var(--k) * var(--s)); --pg: calc(5pt * var(--s)); display: block; width: 100%; height: var(--H); object-fit: cover; border-radius: 8pt; }
+.size-square .f-photo { --k: .742; }
 .layout-poster .f-photo { border-radius: 10pt; }
 /* Colour block: the photo sits right under the band, edge to edge */
-.layout-block .f-photo { width: auto; margin: calc(-18pt * var(--s)) -.7in 0; border-radius: 0; height: calc(3.3in * var(--s)); }
-.size-square.layout-block .f-photo { margin: calc(-18pt * var(--s)) -.6in 0; height: calc(2.2in * var(--s)); }
-.layout-block.has-photo .f-band { padding-bottom: calc(20pt * var(--s)); }
-.layout-block.has-photo .f-inner { gap: calc(18pt * var(--s)); }
+.layout-block .f-photo.pos-below { width: auto; margin: calc(-18pt * var(--s)) -.7in 0; border-radius: 0; }
+.layout-block .f-photo { --k: 1.065; }
+.size-square.layout-block .f-photo.pos-below { margin: calc(-18pt * var(--s)) -.6in 0; }
+.size-square.layout-block .f-photo { --k: .71; }
+.layout-block.photo-below .f-band { padding-bottom: calc(20pt * var(--s)); }
+.layout-block.photo-below .f-inner { gap: calc(18pt * var(--s)); }
 /* No photo: the colour band fills the free space (the message sits at its bottom edge) and the facts follow right
    under it, instead of floating in an empty middle. */
-.layout-block:not(.has-photo) .f-band { flex: 1 1 auto; }
-.layout-block:not(.has-photo) .f-band > :last-child { margin-top: auto; }
-.layout-block:not(.has-photo) .f-mid { margin-block: 0 auto; padding-top: calc(10pt * var(--s)); }
+.layout-block:not(.photo-below) .f-band { flex: 1 1 auto; }
+.layout-block:not(.photo-below) .f-band > :last-child { margin-top: auto; }
+.layout-block:not(.photo-below) .f-mid { margin-block: 0 auto; padding-top: calc(10pt * var(--s)); }
 /* Left-aligned: a framed photo with the accent colour on its left edge */
 .layout-left .f-photo { border-radius: 0; border-left: calc(8pt * var(--s)) solid var(--f-accent); }
 /* story size (Instagram / Facebook stories, 9:16): saved as 1080 x 1920 */
 .flyer.size-story { width: 7.5in; height: 13.333in; font-size: calc(15pt * var(--s) * var(--f-bs)); }
 .size-story .f-inner { padding: .9in .62in .7in; }
-.size-story .f-photo { height: calc(4.2in * var(--s)); }
+.size-story .f-photo { --k: 1.355; }
 .size-story.layout-block .f-band { margin: -.9in -.62in 0; padding: .9in .62in calc(26pt * var(--s)); }
-.size-story.layout-block .f-photo { margin: calc(-18pt * var(--s)) -.62in 0; height: calc(4.4in * var(--s)); }
+.size-story.layout-block .f-photo.pos-below { margin: calc(-18pt * var(--s)) -.62in 0; }
+.size-story.layout-block .f-photo { --k: 1.42; }
 
 /* display lettering for headlines (the @font-face rules are in menus.css; Save image embeds the fonts itself) */
 .flyer.font-heavy { --f-body: Inter, system-ui, sans-serif; --f-bs: .88; --f-head: Anton, Impact, sans-serif; --f-head-tf: uppercase; --f-head-ls: .01em; --f-head-w: 400; --f-head-lh: .95; --f-hs: 1.15;
@@ -138,6 +141,22 @@ div.f-photo { display: grid; gap: calc(5pt * var(--s)); overflow: hidden; }
 .f-photo.n3 { grid-template-columns: 3fr 2fr; grid-template-rows: 1fr 1fr; }
 .f-photo.n3 .f-ph:first-child { grid-row: 1 / 3; }
 .f-photo.n4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.f-photo.fill.n2.arr-column { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+.f-photo.fill.n3.arr-row { grid-template-columns: repeat(3, 1fr); grid-template-rows: 1fr; }
+.f-photo.fill.n3.arr-row .f-ph:first-child, .f-photo.fill.n3.arr-column .f-ph:first-child { grid-row: auto; }
+.f-photo.fill.n3.arr-column { grid-template-columns: 1fr; grid-template-rows: repeat(3, 1fr); }
+.f-photo.fill.n4.arr-row { grid-template-columns: repeat(4, 1fr); grid-template-rows: 1fr; }
+.f-photo.fill.n4.arr-feature { grid-template-columns: 2fr 1fr; grid-template-rows: repeat(3, 1fr); }
+.f-photo.fill.n4.arr-feature .f-ph:first-child { grid-row: 1 / 4; }
+/* Whole photos: nothing cut off. The box is as wide as the photos allow at the chosen height (set inline). */
+div.f-photo.whole { display: flex; gap: var(--pg); height: auto; max-height: var(--H); margin-inline: auto; border-radius: 0; overflow: visible; }
+.layout-left div.f-photo.whole { border-left: 0; }
+.f-photo.whole .f-ph { border-radius: calc(5pt * var(--s)); }
+.f-photo.whole .f-row-ph { display: flex; gap: var(--pg); }
+.f-photo.whole .f-side-ph { display: flex; flex-direction: column; gap: var(--pg); min-width: 0; overflow: hidden; }
+.f-photo.whole .f-side-ph .f-ph { flex: none; width: 100%; }
+.f-photo.whole .f-side-ph { overflow: visible; }
+.layout-block .f-photo.whole.pos-below { margin-inline: auto; }
 .f-ph { position: relative; overflow: hidden; min-width: 0; min-height: 0; }
 .f-ph img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-width: none; object-fit: cover; }
 /* ===== end flyer page ===== */
@@ -174,3 +193,6 @@ div.f-photo { display: grid; gap: calc(5pt * var(--s)); overflow: hidden; }
 .f-adj-frame:active { cursor: grabbing; }
 .f-adj-frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; user-select: none; pointer-events: none; }
 .f-adj-row .f-adj-zoom { flex: 1 1 140px; accent-color: var(--lime); }
+.f-sets { display: flex; flex-direction: column; gap: 10px; padding: 10px 0 2px; border-top: 1px solid var(--line); }
+.f-set .choices { margin-top: 4px; }
+.f-set .choice { min-height: 36px; font-size: 13px; }
