@@ -25,10 +25,12 @@
   const TABLE = POSTS ? 'posts' : 'flyers';
   const NOUN = POSTS ? 'post' : 'flyer';
   const MAX_DETAILS = 5;
+  const MAX_PHOTOS = 4;
   const blankFlyer = () => ({
     v: 1, starter: POSTS ? 'deal' : 'event', size: POSTS ? 'square' : 'letter', font: 'modern', palette: 'cream', layout: 'poster', showLogo: true, showBiz: true,
     kicker: '', headline: '', sub: '', offer: '', when: '', where: '', details: [''], cta: '', fine: '',
     biz: { name: '', phone: '', website: '', address: '' }, qr: { url: '', label: '' }, caption: '', tone: 'friendly',
+    photos: [], photo: null,
   });
 
   // Same curated fonts and colours as Menus (every palette passes WCAG AA).
@@ -110,7 +112,14 @@
     if (!FONTS.some(([id]) => id === out.font)) out.font = 'modern';
     if (!LAYOUTS.some(([id]) => id === out.layout)) out.layout = 'poster';
     if (out.palette !== 'logo' && !PALETTES.some(([id]) => id === out.palette)) out.palette = 'cream';
-    out.photo = typeof out.photo === 'string' && out.photo ? out.photo : null;
+    // Up to 4 photos, each with its own zoom (100-300%) and focus point (x, y in %). A flyer saved with one photo
+    // (the `photo` field, before 2026-12-01) becomes a list of one.
+    const raw = Array.isArray(f.photos) ? f.photos : typeof f.photo === 'string' && f.photo ? [{ id: f.photo }] : [];
+    const num = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d);
+    out.photos = raw.filter((x) => x && typeof x.id === 'string' && x.id).slice(0, MAX_PHOTOS)
+      .map((x) => ({ id: x.id, zoom: num(x.zoom, 100, 300, 100), x: num(x.x, 0, 100, 50), y: num(x.y, 0, 100, 50) }))
+      .filter((x, i, a) => a.findIndex((y) => y.id === x.id) === i);
+    out.photo = out.photos[0] ? out.photos[0].id : null; // kept for anything that still reads one photo
     out.caption = typeof out.caption === 'string' ? out.caption.slice(0, 2200) : '';
     if (!CAPTION_TONES.some(([id]) => id === out.tone)) out.tone = 'friendly';
     return out;
@@ -133,15 +142,82 @@
       db, uid,
       onChange: (list) => {
         photos = list;
-        if (flyer.photo && !list.some((p) => p.id === flyer.photo)) flyer.photo = null; // removed from the library
-        const sel = $('f-photo');
-        if (sel) {
-          sel.replaceChildren(h('option', { value: '', text: 'No photo' }),
-            ...photos.map((p, i) => h('option', { value: p.id, selected: flyer.photo === p.id ? true : null, text: p.name.trim() || `Photo ${i + 1}` })));
-        }
+        const before = flyer.photos.length;
+        flyer.photos = flyer.photos.filter((x) => list.some((p) => p.id === x.id)); // removed from the library
+        flyer.photo = flyer.photos[0] ? flyer.photos[0].id : null;
+        if (flyer.photos.length !== before) adjusting = null;
+        paintPhotoPicker();
         clearTimeout(previewTimer); previewTimer = setTimeout(renderPreview, 120);
       },
     });
+  }
+
+
+  // ---------- the flyer's photos: choose up to 4, put them in order, zoom and choose what shows ----------
+  const photoStyle = (x) => `object-position:${x.x}% ${x.y}%;transform:scale(${x.zoom / 100});transform-origin:${x.x}% ${x.y}%`;
+  let adjusting = null; // index of the photo being adjusted
+  function paintPhotoPicker() {
+    const box = $('f-photo-pick'); if (!box) return;
+    const thumb = (id) => (photoBox && (photoBox.links[id + ':t'] || photoBox.links[id])) || '';
+    const chosen = flyer.photos;
+    const full = chosen.length >= MAX_PHOTOS;
+    const row = h('div', { class: 'f-chosen' }, chosen.map((x, i) => h('div', { class: 'f-chip' + (adjusting === i ? ' on' : '') },
+      h('button', { type: 'button', class: 'f-chip-ph', 'aria-label': `Adjust photo ${i + 1}`, 'aria-pressed': String(adjusting === i), onclick: () => { adjusting = adjusting === i ? null : i; paintPhotoPicker(); } },
+        thumb(x.id) ? h('img', { src: thumb(x.id), alt: '' }) : null, h('span', { class: 'f-chip-n', text: String(i + 1) })),
+      h('div', { class: 'f-chip-tools' },
+        i > 0 ? h('button', { type: 'button', class: 'f-mini', 'aria-label': `Move photo ${i + 1} earlier`, text: '←', onclick: () => movePhoto(i, -1) }) : null,
+        i < chosen.length - 1 ? h('button', { type: 'button', class: 'f-mini', 'aria-label': `Move photo ${i + 1} later`, text: '→', onclick: () => movePhoto(i, 1) }) : null,
+        h('button', { type: 'button', class: 'f-mini', 'aria-label': `Take photo ${i + 1} off the ${NOUN}`, text: '×', onclick: () => {
+          flyer.photos.splice(i, 1); flyer.photo = flyer.photos[0] ? flyer.photos[0].id : null; adjusting = null; changed(); paintPhotoPicker();
+        } })))));
+    const lib = photos.filter((p) => !chosen.some((x) => x.id === p.id));
+    const picks = lib.length ? h('div', { class: 'f-lib' },
+      h('p', { class: 'mini', text: full ? `That's ${MAX_PHOTOS}, the most for one ${NOUN}. Take one off to add another.` : chosen.length ? 'Tap to add:' : `Tap your photos to put them on the ${NOUN}:` }),
+      h('div', { class: 'f-lib-grid' }, lib.map((p, i) => h('button', { type: 'button', class: 'f-lib-ph', disabled: full ? true : null, 'aria-label': `Add ${p.name.trim() || 'photo ' + (i + 1)} to the ${NOUN}`,
+        onclick: () => { if (flyer.photos.length >= MAX_PHOTOS) return; flyer.photos.push({ id: p.id, zoom: 100, x: 50, y: 50 }); flyer.photo = flyer.photos[0].id; changed(); paintPhotoPicker(); } },
+        thumb(p.id) ? h('img', { src: thumb(p.id), alt: '' }) : h('span', { text: p.name.trim() || `Photo ${i + 1}` }))))) : null;
+    box.replaceChildren(...[chosen.length ? row : null, adjusting !== null && chosen[adjusting] ? adjustPanel(adjusting) : null, picks].filter(Boolean));
+  }
+  function movePhoto(i, d) {
+    const a = flyer.photos; [a[i], a[i + d]] = [a[i + d], a[i]];
+    if (adjusting === i) adjusting = i + d; else if (adjusting === i + d) adjusting = i;
+    flyer.photo = a[0].id; changed(); paintPhotoPicker();
+  }
+  // Zoom slider and drag (or arrow keys) to choose what shows. The frame has the same shape as the photo's spot on
+  // the flyer, so what you see here is what prints.
+  function adjustPanel(i) {
+    const x = flyer.photos[i];
+    const slot = $('sheets') && $('sheets').querySelector(`.f-ph[data-i="${i}"]`);
+    const ratio = slot && slot.offsetHeight ? slot.offsetWidth / slot.offsetHeight : 4 / 3;
+    const img = h('img', { src: photoUrl(x.id) || '', alt: '', draggable: 'false', style: photoStyle(x) });
+    const frame = h('div', { class: 'f-adj-frame', tabindex: '0', role: 'application', 'aria-label': 'Drag the photo, or use the arrow keys, to choose what shows', style: `aspect-ratio:${ratio.toFixed(3)}` }, img);
+    const zoom = h('input', { type: 'range', class: 'f-adj-zoom', min: '100', max: '300', step: '5', value: String(x.zoom), 'aria-label': 'Zoom' });
+    const pct = h('span', { class: 'mini', text: x.zoom + '%' });
+    const apply = () => { img.setAttribute('style', photoStyle(x)); pct.textContent = x.zoom + '%'; changed(); };
+    zoom.addEventListener('input', () => { x.zoom = +zoom.value; apply(); });
+    // Dragging moves the photo with the finger: the focus point moves the other way, slower when zoomed in.
+    let drag = null;
+    frame.addEventListener('pointerdown', (e) => { drag = { px: e.clientX, py: e.clientY, x: x.x, y: x.y }; frame.setPointerCapture(e.pointerId); e.preventDefault(); });
+    frame.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const k = 100 / (x.zoom / 100);
+      x.x = Math.min(100, Math.max(0, Math.round(drag.x - (e.clientX - drag.px) / frame.clientWidth * k)));
+      x.y = Math.min(100, Math.max(0, Math.round(drag.y - (e.clientY - drag.py) / frame.clientHeight * k)));
+      apply();
+    });
+    const end = () => { drag = null; };
+    frame.addEventListener('pointerup', end); frame.addEventListener('pointercancel', end);
+    frame.addEventListener('keydown', (e) => {
+      const m = { ArrowLeft: [-2, 0], ArrowRight: [2, 0], ArrowUp: [0, -2], ArrowDown: [0, 2] }[e.key]; if (!m) return;
+      e.preventDefault(); x.x = Math.min(100, Math.max(0, x.x + m[0])); x.y = Math.min(100, Math.max(0, x.y + m[1])); apply();
+    });
+    return h('div', { class: 'f-adj' },
+      h('p', { class: 'mini', text: `Photo ${i + 1}: drag to choose what shows, and zoom in to crop tighter.` }),
+      frame,
+      h('div', { class: 'mrow f-adj-row' }, h('span', { class: 'mini', text: 'Zoom' }), zoom, pct),
+      h('div', { class: 'mrow' },
+        h('button', { type: 'button', class: 'iconbtn', text: 'Reset', onclick: () => { x.zoom = 100; x.x = 50; x.y = 50; zoom.value = '100'; apply(); } }),
+        h('button', { type: 'button', class: 'iconbtn', text: 'Done', onclick: () => { adjusting = null; paintPhotoPicker(); } })));
   }
 
   function paletteOf(id) {
@@ -220,7 +296,9 @@
       flyer.headline = d.name.slice(0, 60);
       flyer.sub = d.desc.slice(0, 110);
       if (!hidden('offer')) flyer.offer = d.price;
-      if (d.photo && photos.some((p) => p.id === d.photo)) flyer.photo = d.photo;
+      if (d.photo && photos.some((p) => p.id === d.photo) && !flyer.photos.some((x) => x.id === d.photo)) {
+        flyer.photos = [{ id: d.photo, zoom: 100, x: 50, y: 50 }, ...flyer.photos].slice(0, MAX_PHOTOS); flyer.photo = d.photo;
+      }
       changed(true);
     } }, h('option', { value: '', text: 'Choose a dish…' }),
       ...[...groups].map(([sec, items]) => h('optgroup', { label: sec }, items.map(([i, d]) => h('option', { value: String(i), text: d.price ? `${d.name} (${d.price})` : d.name })))));
@@ -365,14 +443,12 @@
     const logoBox = h('div');
     if (uid && window.SogilexBrand) SogilexBrand.mountLogo(logoBox, { db, uid, kit, onChange: (k) => { kit = { ...kit, ...k }; renderEditor(); renderPreview(); } });
     if (uid && photoBoxEl) {
-      const sel = h('select', { class: 'mselect', id: 'f-photo', onchange: (e) => { flyer.photo = e.target.value || null; changed(); } },
-        h('option', { value: '', text: 'No photo' }),
-        ...photos.map((p, i) => h('option', { value: p.id, selected: flyer.photo === p.id ? true : null, text: p.name.trim() || `Photo ${i + 1}` })));
       wrap.append(h('div', { class: 'mgroup' },
-        h('h3', { text: 'Photo' }),
-        h('p', { class: 'mhint', text: 'One of your own photos: the dish, the band, the room. The same photos your website and menu use. Leave it out and the headline does the work.' }),
-        h('div', { class: 'mrow' }, h('label', { class: 'mini', for: 'f-photo' }, `Photo on the ${NOUN}`), sel),
+        h('h3', { text: 'Photos' }),
+        h('p', { class: 'mhint', text: `Up to ${MAX_PHOTOS} of your own photos: the dish, the band, the room. Tap one on the ${NOUN} list to zoom it or choose what shows. Leave them out and the headline does the work.` }),
+        h('div', { id: 'f-photo-pick' }),
         photoBoxEl));
+      setTimeout(paintPhotoPicker, 0);
     }
 
     wrap.append(h('div', { class: 'mgroup' },
@@ -490,8 +566,11 @@
     // Top (brand), middle (the message and facts, centred in the free space), bottom (footer).
     const inner = h('div', { class: 'f-inner' });
     const mid = h('div', { class: 'f-mid' });
-    const purl = flyer.photo ? photoUrl(flyer.photo) : null;
-    const photo = purl ? h('img', { class: 'f-photo', src: purl, alt: photoName(flyer.photo) || t(flyer.headline) || 'Photo' }) : null;
+    // 1 photo: one big; 2: side by side; 3: one big and two stacked; 4: a grid. Each keeps its own zoom and focus.
+    const shown = flyer.photos.map((x) => ({ ...x, url: photoUrl(x.id) })).filter((x) => x.url);
+    const photo = shown.length ? h('div', { class: 'f-photo f-photos n' + shown.length },
+      shown.map((x, i) => h('div', { class: 'f-ph', 'data-i': String(i) },
+        h('img', { src: x.url, alt: photoName(x.id) || t(flyer.headline) || 'Photo', style: photoStyle(x) })))) : null;
     if (photo) page.classList.add('has-photo');
     if (flyer.layout === 'block') inner.append(h('div', { class: 'f-band' }, brand, hero), photo || '');
     else { if (brand) inner.append(brand); mid.append(...[hero, photo].filter(Boolean)); }
@@ -628,7 +707,7 @@
     try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [new File([new Blob(['x'], { type: 'image/png' })], 'x.png', { type: 'image/png' })] })); } catch { return false; }
   })();
   let ready = null; let readyKey = ''; let makingKey = ''; let readyTimer = null;
-  const shareKey = () => JSON.stringify([flyer, kit.logo ? kit.logo.length : 0, flyer.photo ? photoUrl(flyer.photo) : '']);
+  const shareKey = () => JSON.stringify([flyer, kit.logo ? kit.logo.length : 0, flyer.photos.map((x) => photoUrl(x.id) || '')]);
   function prepareShare() {
     if (!canShareFiles || !$('share')) return;
     clearTimeout(readyTimer);
