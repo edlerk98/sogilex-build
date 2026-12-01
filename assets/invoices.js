@@ -7,6 +7,7 @@
   const SUPABASE_URL = 'https://sdltqbctuieyjlujsdhj.supabase.co';
   const PUBLISHABLE_KEY = 'sb_publishable_SLyXLfw7hZQTL_xEpofo8g_XgKZZStM'; // public by design; RLS protects data
   const $ = (id) => document.getElementById(id);
+  if (!window.supabase) { if (window.SogilexAuth) SogilexAuth.offline(); return; } // the account library didn't load
   const db = window.supabase.createClient(SUPABASE_URL, PUBLISHABLE_KEY, {
     auth: window.SogilexAuth ? window.SogilexAuth.clientOptions() : { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' },
   });

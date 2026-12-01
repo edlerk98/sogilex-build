@@ -288,7 +288,7 @@ textarea.input { resize: vertical; line-height: 1.5; min-height: 140px; }
 .navmenu-panel a[aria-current="page"] { color: var(--lime); }
 .navmenu-panel a[aria-current="page"]::after { content: "·  here"; margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--mute); }
 .navmenu-panel [hidden] { display: none; }
-/* Wide screens: Tools as a row in the menu bar (assets/nav.js adds .navmenu-inline from 1180px). */
+/* Wide screens: Tools as a row in the menu bar (assets/nav.js adds .navmenu-inline from 1280px). */
 .navmenu-inline { margin-right: 6px; padding-right: 6px; border-right: 1px solid var(--line); }
 .navmenu-inline > summary { display: none; }
 .navmenu-inline .navmenu-panel { position: static; flex-direction: row; align-items: center; gap: 2px; min-width: 0; padding: 0; background: none; border: 0; box-shadow: none; }

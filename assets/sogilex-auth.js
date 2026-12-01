@@ -333,5 +333,20 @@ window.SogilexAuth = (() => {
     root.replaceChildren(form);
   }
 
-  return { clientOptions, cookieStorage, mountSignIn, mountPasswordForm, STORAGE_KEY };
+  // When the account library didn't load (a blocked script, a bad connection, a content blocker), every tool shows
+  // this in its sign-in spot instead of stopping silently: what happened, what to try, and a Try again button.
+  // (Remediation brief P0-03: Build used to say "being set up", the other tools showed nothing at all.)
+  function offline() {
+    const box = document.getElementById('signin') || document.querySelector('main');
+    if (!box) return;
+    addStyles();
+    box.hidden = false;
+    box.replaceChildren(h('div', { class: 'sx-auth', role: 'alert' },
+      h('h2', { class: 'panel-h', text: "Couldn't load your Sogilex tools" }),
+      h('p', { class: 'sx-note', text: 'Part of this page didn\'t download. This is usually a weak connection, or a browser add-on or office network blocking it. Your work is saved in your account and isn\'t affected.' }),
+      h('button', { class: 'btn', type: 'button', text: 'Try again', onclick: () => location.reload() }),
+      h('p', { class: 'sx-note' }, 'Still stuck? Email ', h('a', { href: 'mailto:hello@sogilex.com', text: 'hello@sogilex.com' }), '.')));
+  }
+
+  return { clientOptions, cookieStorage, mountSignIn, mountPasswordForm, offline, STORAGE_KEY };
 })();
