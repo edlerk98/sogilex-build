@@ -5,7 +5,7 @@
   const FUNCTION_URL = `${SUPABASE_URL}/functions/v1/build-site`;
   const $ = (id) => document.getElementById(id);
 
-  if (!window.supabase) { $('off').hidden = false; return; }
+  if (!window.supabase) { if (window.SogilexAuth) SogilexAuth.offline(); else $('off').hidden = false; return; } // the account library didn't load
   // One session across all of sogilex.com (see sogilex-auth.js).
   const db = window.supabase.createClient(SUPABASE_URL, PUBLISHABLE_KEY, {
     auth: window.SogilexAuth

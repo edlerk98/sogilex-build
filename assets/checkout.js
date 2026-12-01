@@ -27,6 +27,7 @@
     return j;
   }
   const $ = (id) => document.getElementById(id);
+  if (!window.supabase) { if (window.SogilexAuth) SogilexAuth.offline(); return; } // the account library didn't load
   const db = window.supabase.createClient(SUPABASE_URL, PUBLISHABLE_KEY, {
     auth: window.SogilexAuth ? window.SogilexAuth.clientOptions() : { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' },
   });
