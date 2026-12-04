@@ -251,6 +251,8 @@ ${list ? `.sgx-page .sgx-grid{grid-template-columns:minmax(0,1fr)!important;gap:
     document.querySelectorAll('#site-view [data-size]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.size === siteSize)));
     document.querySelectorAll('#site-view [data-spot]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.spot === siteSpot)));
   }
+  // Links in the website preview: same-page links scroll it, others show a note (assets/preview-links.js).
+  if (window.SogilexPreviewLinks && $('site-frame')) SogilexPreviewLinks($('site-frame'));
   function scrollSite() {
     const f = $('site-frame'); const d = f && f.contentDocument; if (!d) return;
     const sec = d.getElementById('sgx-shop');

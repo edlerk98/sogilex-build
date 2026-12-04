@@ -823,6 +823,8 @@
   });
 
   // ---------- preview ----------
+  // Links in the preview: same-page links scroll it, others show a note (assets/preview-links.js). Not while Adjust photos / Edit words run.
+  if (window.SogilexPreviewLinks) SogilexPreviewLinks($('frame'), () => handOn());
   let paintTimer = null;
   function paint(final) {
     if (adj.on || words.on) return; // Adjust photos / Edit words own the preview until saved or cancelled
@@ -861,7 +863,7 @@
     return f;
   }
   function handStop(mode) {
-    const f = $('frame'); f.onload = null; f.setAttribute('sandbox', '');
+    const f = $('frame'); f.onload = null; f.setAttribute('sandbox', 'allow-same-origin'); // no scripts, ever
     $(mode + '-bar').hidden = true;
     if ($('edit-go')) $('edit-go').disabled = false;
     paint(true); setDone(builtOk);
@@ -1477,7 +1479,7 @@
     catch { $('copy').textContent = 'Copy failed'; }
     setTimeout(() => { $('copy').textContent = 'Copy code'; }, 1800);
   });
-  // Full-size view in a new tab, still sandboxed: no scripts, no access to this site.
+  // Full-size view in a new tab, still sandboxed: no scripts run in it, so it can't reach this site.
   $('newtab').addEventListener('click', () => {
     if (window.SogilexUpgrade && !SogilexUpgrade.gate('site')) return;
     const w = window.open('', '_blank');
@@ -1485,8 +1487,9 @@
     w.document.title = `${slug(siteName)}.html · preview`;
     w.document.body.style.margin = '0';
     const f = w.document.createElement('iframe');
-    f.setAttribute('sandbox', '');
+    f.setAttribute('sandbox', 'allow-same-origin'); // no scripts; lets the link fix below reach the page
     f.style.cssText = 'border:0;width:100vw;height:100vh;display:block';
+    if (window.SogilexPreviewLinks) SogilexPreviewLinks(f);
     f.srcdoc = withLogo(html);
     w.document.body.append(f);
   });
