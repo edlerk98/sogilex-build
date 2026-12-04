@@ -276,7 +276,62 @@
     } catch { site = { can_publish: false, slug: null, messages: 0 }; }
     refreshPublish();
     loadOwn();
+    loadBooking();
   }
+
+  // ---------- booking link (043) ----------
+  // The owner's own booking page (Booksy, Square...). Sogilex takes no bookings: the Worker adds "Book now" to the
+  // published site when it's served, and points the site's own "Book..." buttons there (worker/sites.js, bookingPlan).
+  const BOOK_APPS = [[/(^|\.)booksy\.com$/, 'Booksy'], [/(^|\.)(squareup\.com|square\.site)$/, 'Square'], [/(^|\.)vagaro\.com$/, 'Vagaro'],
+    [/(^|\.)getsquire\.com$/, 'Squire'], [/(^|\.)calendly\.com$/, 'Calendly'], [/(^|\.)glossgenius\.com$/, 'GlossGenius'], [/(^|\.)fresha\.com$/, 'Fresha'],
+    [/(^|\.)(acuityscheduling\.com|as\.me)$/, 'Acuity'], [/(^|\.)setmore\.com$/, 'Setmore'], [/(^|\.)schedulicity\.com$/, 'Schedulicity'],
+    [/(^|\.)opentable\.com$/, 'OpenTable'], [/(^|\.)resy\.com$/, 'Resy'], [/(^|\.)mindbodyonline\.com$/, 'Mindbody']];
+  let booking = null;
+  const bookSay = (t, err) => { const m = $('book-status'); m.textContent = t || ''; m.className = 'status' + (err ? ' err' : t ? ' ok' : ''); };
+  // Accepts what people paste: adds https:// if missing, turns http:// into https://. Returns null if it isn't a web page address.
+  function cleanBookingUrl(v) {
+    let t = (v || '').trim(); if (!t) return '';
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(t)) t = 'https://' + t;
+    t = t.replace(/^http:\/\//i, 'https://');
+    try {
+      const u = new URL(t);
+      if (u.protocol !== 'https:' || !/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,63}$/i.test(u.hostname) || u.username || u.password || u.href.length > 500) return null;
+      return u.href;
+    } catch { return null; }
+  }
+  const bookingApp = (url) => { try { const h = new URL(url).hostname.toLowerCase(); const m = BOOK_APPS.find(([re]) => re.test(h)); return m ? m[1] : null; } catch { return null; } };
+  function drawBooking() {
+    const note = $('book-note'); const app = booking && bookingApp(booking);
+    note.replaceChildren();
+    if (booking) {
+      note.append(`Your website's Book now ${app ? `goes to your ${app} page` : 'goes to this page'}. `,
+        Object.assign(document.createElement('a'), { href: booking, target: '_blank', rel: 'noopener', textContent: 'Test the link' }), ' · ');
+      const rm = Object.assign(document.createElement('button'), { type: 'button', className: 'linkish', textContent: 'Remove it' });
+      rm.addEventListener('click', () => saveBooking(''));
+      note.append(rm);
+    } else note.textContent = site.slug ? 'No booking link yet: visitors use your contact form or phone.' : 'It shows on your website once it\'s published.';
+  }
+  async function loadBooking() {
+    const box = $('book'); if (!box) return;
+    if (!site.can_publish) { box.hidden = true; return; }
+    try { const { data, error } = await db.rpc('my_booking_link').abortSignal(AbortSignal.timeout(8000)); if (error) throw error; booking = data || null; }
+    catch { box.hidden = true; return; }
+    box.hidden = false; $('book-url').value = booking || ''; drawBooking();
+  }
+  async function saveBooking(raw) {
+    const url = cleanBookingUrl(raw);
+    if (url === null) { bookSay('That doesn\'t look like a booking page address. Open your booking page, copy the whole address from the top of the browser, and paste it here.', true); $('book-url').focus(); return; }
+    if (url === (booking || '')) { bookSay(url ? 'Already saved.' : ''); return; }
+    $('book-go').disabled = true; bookSay(url ? 'Saving…' : 'Removing…');
+    try {
+      const { data, error } = await db.rpc('set_booking_link', { p_url: url || null }).abortSignal(AbortSignal.timeout(10000));
+      if (error) throw error;
+      booking = data || null; $('book-url').value = booking || ''; drawBooking();
+      bookSay(booking ? (site.slug ? 'Saved. Book now shows on your website within a couple of minutes.' : 'Saved. Book now shows once your website is published.') : (site.slug ? 'Removed. Book now goes away from your website within a couple of minutes.' : 'Removed.'));
+    } catch (e) { bookSay((e && e.message) || 'That didn\'t save. Try again.', true); }
+    $('book-go').disabled = false;
+  }
+  if ($('book-form')) $('book-form').addEventListener('submit', (e) => { e.preventDefault(); saveBooking($('book-url').value); });
 
   // ---------- your own web address (038) ----------
   // www.yourbusiness.com instead of name.sogilex.net: Do it yourself + the $5/month add-on, or included (done-for-you

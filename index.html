@@ -254,6 +254,16 @@
           <div id="own-body"></div>
           <p class="status" id="own-status" role="status" aria-live="polite"></p>
         </section>
+        <section class="own" id="book" aria-labelledby="book-h" hidden>
+          <h3 class="own-h" id="book-h">Booking link</h3>
+          <p>Take bookings with Booksy, Square, Vagaro, Squire, Calendly or another booking app? Paste your booking page link and your website gets a <b>Book now</b> button, in its menu bar and at the top of the page.</p>
+          <form class="own-row" id="book-form" novalidate>
+            <input class="input" id="book-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" maxlength="500" placeholder="https://booksy.com/your-business" aria-label="Your booking page link" aria-describedby="book-note">
+            <button class="btn" type="submit" id="book-go">Save</button>
+          </form>
+          <p class="muted" id="book-note"></p>
+          <p class="status" id="book-status" role="status" aria-live="polite"></p>
+        </section>
         <form id="mail-form" class="pub-form mail-form" novalidate>
           <label for="mail-to">Email me new messages</label>
           <div class="pub-row">

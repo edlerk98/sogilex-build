@@ -172,8 +172,8 @@ async function siteExtras(env, slug) {
   const key = new Request(`https://live.sogilex.internal/extras/${slug}`);
   let cache = null;
   try { cache = caches.default; const hit = await cache.match(key); if (hit) return await hit.json(); } catch { /* no cache here */ }
-  const [menu, shop] = await Promise.all([publicMenu(env, slug), publicShop(env, slug)]);
-  const out = { menu: !!menu, shop: null };
+  const [menu, shop, booking] = await Promise.all([publicMenu(env, slug), publicShop(env, slug), ask(env, 'site_booking', { p_slug: slug })]);
+  const out = { menu: !!menu, shop: null, booking: bookingUrl(booking) };
   if (shop) {
     const d = shop.data;
     let photos = new Set();
@@ -223,21 +223,77 @@ function featuredItems(sh) {
 .sgx-shop a:focus-visible{outline:3px solid currentColor;outline-offset:3px}
 </style><div class="sgx-in"><h2 id="sgx-shop-h">${title}</h2>${sh.intro.trim() ? `<p class="sgx-i">${txt(sh.intro, 160)}</p>` : ''}<ul>${cards}</ul><a class="sgx-all" href="/shop">${more} →</a></div></section>`;
 }
+// ---------- booking link (043) ----------
+// The owner's own booking page (Booksy, Square, Vagaro...). Sogilex takes no bookings itself. With a link set:
+// (1) the site's own booking-style links ("Book now", "Reserve a table", "Schedule a visit") that point inside the page
+// go to the booking page instead; (2) if the menu bar has none, "Book now" is added to it; (3) if the page has no booking
+// button outside the header, a "Book now" button goes just before the page's first button, in that button's own style.
+// Only action phrases count ("Book now", "Reserve a table", "Schedule a visit"), not "Booking policy" or a long sentence.
+const BOOK_TEXT = /^(book|reserve|schedule|make an? (reservation|appointment)|request an? (appointment|booking|reservation))\b/i;
+function bookingUrl(v) {
+  if (typeof v !== 'string' || v.length > 500) return null;
+  try { const u = new URL(v); return u.protocol === 'https:' && u.hostname.includes('.') && !u.username && !u.password ? u.href : null; } catch { return null; }
+}
+const attr = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// Reads the page once: every <a>, in order, with its href, class, text and whether it's inside the first <nav> or a <header>.
+function scanLinks(src) {
+  // Comments, styles and scripts blanked out (same length, so positions still match): the rewriter doesn't see links there.
+  const html = src.replace(/<!--[\s\S]*?-->|<(style|script|template)[\s>][\s\S]*?<\/\1>/gi, (x) => ' '.repeat(x.length));
+  const ranges = (re) => { const out = []; let m; while ((m = re.exec(html))) out.push([m.index, m.index + m[0].length]); return out; };
+  const navs = ranges(/<nav[\s>][\s\S]*?<\/nav>/gi); const navAt = navs[0] || [-1, -1];
+  const headers = ranges(/<header[\s>][\s\S]*?<\/header>/gi);
+  const inR = (i, r) => i >= r[0] && i < r[1];
+  const out = []; const re = /<a(?=[\s>\/])/gi; let m;
+  while ((m = re.exec(html))) {
+    const gt = html.indexOf('>', m.index); if (gt < 0) break;
+    const a = html.slice(m.index + 2, gt);
+    const close = html.slice(gt + 1).search(/<\/a\s*>|<a[\s>]/i);
+    const inner = close < 0 ? '' : html.slice(gt + 1, gt + 1 + close);
+    const get = (n) => { const x = a.match(new RegExp(`(?:^|\\s)${n}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i')); return x ? (x[1] ?? x[2] ?? x[3] ?? '') : null; };
+    out.push({ href: (get('href') || '').trim(), cls: get('class') || '', text: inner.replace(/<[^>]*>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim(),
+      nav: inR(m.index, navAt), header: headers.some((r) => inR(m.index, r)) });
+  }
+  return out;
+}
+const inPage = (h) => /^\/?#/.test(h) || h === '';
+function bookingPlan(html, url) {
+  const all = scanLinks(html);
+  const retarget = new Set(all.map((a, i) => (a.text.length <= 40 && BOOK_TEXT.test(a.text) && inPage(a.href) ? i : -1)).filter((i) => i >= 0));
+  const isBook = (a, i) => retarget.has(i) || a.href === url;
+  const navHas = all.some((a, i) => a.nav && isBook(a, i));
+  const bodyHas = all.some((a, i) => !a.nav && !a.header && isBook(a, i));
+  // The page's first button outside the header and menu bar (the top section's main button, usually).
+  const first = bodyHas ? -1 : all.findIndex((a) => !a.nav && !a.header && /\b(btn|button|cta)/i.test(a.cls));
+  return { retarget, navHas, first, cls: first >= 0 ? all[first].cls : '' };
+}
+
 async function withExtras(html, ex) {
   const links = [];
   if (ex.menu && !linksTo(html, 'menu')) links.push(['/menu', 'Menu']);
   if (ex.shop && !linksTo(html, 'shop')) links.push(['/shop', 'Shop']);
+  const book = ex.booking ? bookingPlan(html, ex.booking) : null;
+  const ext = book ? ` target="_blank" rel="noopener"` : '';
+  if (book && !book.navHas) links.push([ex.booking, 'Book now', true]);
   const feature = ex.shop && ex.shop.feature && ex.shop.items.length ? featuredItems(ex.shop) : '';
-  if (!links.length && !feature) return html;
+  if (!links.length && !feature && !book) return html;
   const rw = new HTMLRewriter();
+  if (book) {
+    let ai = 0;
+    rw.on('a', { element(el) {
+      const i = ai++;
+      if (book.retarget.has(i)) { el.setAttribute('href', ex.booking); el.setAttribute('target', '_blank'); el.setAttribute('rel', 'noopener'); }
+      if (i === book.first) el.before(`<a class="${attr(book.cls)}" href="${attr(ex.booking)}"${ext}>Book now</a> `, { html: true });
+    } });
+  }
   if (links.length) {
     // Where in the first menu bar: just before its Contact / Reserve-style button (a link to #contact, or one with
     // "cta" or "btn" in its class), found by reading the menu bar once; otherwise at its end.
     const nav = (html.match(/<nav[\s>][\s\S]*?<\/nav>/i) || [''])[0];
     const lis = nav.split(/<li[\s>]/i).slice(1);
     const target = lis.findIndex((li) => /href\s*=\s*["']?#contact|class\s*=\s*["'][^"']*\b(cta|btn|button)/i.test(li));
-    const asLi = links.map(([h, t]) => `<li><a href="${h}">${t}</a></li>`).join('');
-    const asA = links.map(([h, t]) => `<a href="${h}">${t}</a>`).join('');
+    const one = ([h, t, out]) => `<a href="${attr(h)}"${out ? ext : ''}>${t}</a>`;
+    const asLi = links.map((l) => `<li>${one(l)}</li>`).join('');
+    const asA = links.map(one).join('');
     let navs = 0; let inFirst = false; let li = 0; let done = false; let ulSeen = false;
     rw.on('nav', { element(el) {
       navs++; if (navs !== 1) return;
