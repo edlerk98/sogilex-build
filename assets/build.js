@@ -304,7 +304,7 @@
     const note = $('book-note'); const app = booking && bookingApp(booking);
     note.replaceChildren();
     if (booking) {
-      note.append(`Your website's Book now ${app ? `goes to your ${app} page` : 'goes to this page'}. `,
+      note.append(`Your website's booking buttons ${app ? `go to your ${app} page` : 'go to this page'}. `,
         Object.assign(document.createElement('a'), { href: booking, target: '_blank', rel: 'noopener', textContent: 'Test the link' }), ' · ');
       const rm = Object.assign(document.createElement('button'), { type: 'button', className: 'linkish', textContent: 'Remove it' });
       rm.addEventListener('click', () => saveBooking(''));
@@ -327,7 +327,7 @@
       const { data, error } = await db.rpc('set_booking_link', { p_url: url || null }).abortSignal(AbortSignal.timeout(10000));
       if (error) throw error;
       booking = data || null; $('book-url').value = booking || ''; drawBooking();
-      bookSay(booking ? (site.slug ? 'Saved. Book now shows on your website within a couple of minutes.' : 'Saved. Book now shows once your website is published.') : (site.slug ? 'Removed. Book now goes away from your website within a couple of minutes.' : 'Removed.'));
+      bookSay(booking ? (site.slug ? 'Saved. Your live website updates within a couple of minutes.' : 'Saved. It works once your website is published.') : (site.slug ? 'Removed. Your live website goes back to normal within a couple of minutes.' : 'Removed.'));
     } catch (e) { bookSay((e && e.message) || 'That didn\'t save. Try again.', true); }
     $('book-go').disabled = false;
   }
