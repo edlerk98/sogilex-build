@@ -37,6 +37,8 @@ nav a[aria-current="page"] { color: var(--text); }
 .addbtn { align-self: flex-start; min-height: 40px; border-radius: 999px; border: 1px dashed var(--ctl); background: transparent; color: var(--text); font: 500 14px var(--body); padding: 0 16px; cursor: pointer; }
 .addbtn:hover { border-color: var(--lime); color: var(--lime); }
 .mhint { margin: 0; font-size: 13px; color: var(--mute); }
+.mhint.mnoname { color: var(--amber, #FF9A4D); }
+.mhint.mnoname[hidden] { display: none; }
 
 /* look choices */
 .choice-label { font-size: 13px; color: var(--mute); margin-top: 2px; }

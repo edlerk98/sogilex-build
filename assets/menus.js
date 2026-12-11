@@ -574,9 +574,13 @@
       h('div', { class: 'choice-label', text: 'Border' }),
       h('div', { class: 'choices' }, BORDERS.map(([id, label]) => choice('border', id, label)))));
 
+    noNameHints = [];
     menu.sections.forEach((sec, si) => {
       const items = h('div', { class: 'mitems' });
       sec.items.forEach((it, ii) => {
+        // A dish with no name isn't printed, even with a price: say so on the row, or the price seems to vanish.
+        const noName = h('p', { class: 'mhint mnoname', role: 'status', text: 'Add a dish name to show this dish on your menu.' });
+        noNameHints.push([it, noName]);
         const prices = it.prices.map((p, pi) => h('div', { class: 'mprice' },
           field(p, 'label', { class: 'input plabel', maxlength: '40', placeholder: it.prices.length > 1 ? 'Size' : 'Size (opt.)', 'aria-label': `Price ${pi + 1} label` }),
           field(p, 'amount', { class: 'input pamount', maxlength: '16', placeholder: '12.50', inputmode: 'decimal', 'aria-label': `Price ${pi + 1}` }),
@@ -587,6 +591,7 @@
             h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Move dish up', text: '↑', onclick: () => move(sec.items, ii, -1) }),
             h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Move dish down', text: '↓', onclick: () => move(sec.items, ii, 1) }),
             h('button', { type: 'button', class: 'iconbtn danger', 'aria-label': 'Remove dish', text: '✕', onclick: () => { sec.items.splice(ii, 1); changed(true); } })),
+          noName,
           field(it, 'desc', { maxlength: '300', placeholder: 'Short description (optional)', 'aria-label': 'Description' }),
           ...(sec.kind === 'set' ? [] : prices),
           it.extras ? extrasEditor(it, '') : null,
@@ -668,6 +673,7 @@
     qrCheck();
 
     root.append(wrap);
+    syncNoName();
   }
 
   // ---------- the menu pages ----------
@@ -885,8 +891,13 @@
 
   // ---------- saving ----------
   let previewTimer = null; let saveTimer = null;
+  let noNameHints = [];
+  const dishStarted = (it) => !!(it.desc.trim() || it.tags.length || it.prices.some((p) => String(p.amount || '').trim())
+    || (it.extras && it.extras.list.some((x) => x.name.trim() || String(x.price || '').trim())));
+  function syncNoName() { noNameHints.forEach(([it, el]) => { el.hidden = !!it.name.trim() || !dishStarted(it); }); }
   function changed(rebuild) {
     if (rebuild) renderEditor();
+    syncNoName();
     clearTimeout(previewTimer); previewTimer = setTimeout(renderPreview, 120);
     clearTimeout(saveTimer); saveTimer = setTimeout(save, 1200);
     $('save-state').textContent = 'Unsaved changes';
