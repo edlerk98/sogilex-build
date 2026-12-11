@@ -443,3 +443,4 @@ textarea.input { resize: vertical; line-height: 1.5; min-height: 140px; }
 .sx-biz .sx-biz-small { width: auto; min-height: 40px; padding: 0 12px; border: 1px solid var(--ctl); border-radius: 10px; background: transparent; color: var(--text); font: 14px var(--body); text-transform: none; letter-spacing: 0; cursor: pointer; }
 .sx-biz .sx-biz-small:hover { border-color: var(--text); background: rgba(255, 255, 255, .05); }
 .sx-tip { font-size: 13px; }
+.nowrap { white-space: nowrap; }
