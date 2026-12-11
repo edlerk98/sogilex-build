@@ -1,0 +1,9 @@
+# Cloudflare Pages reads this file (GitHub Pages ignores it). Security headers for every page.
+# camera is left allowed: phones may offer "Take photo" for photo uploads.
+/*
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN
+  Content-Security-Policy: frame-ancestors 'self'
+  Permissions-Policy: microphone=(), geolocation=(), payment=()

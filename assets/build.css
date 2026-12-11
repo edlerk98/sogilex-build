@@ -444,3 +444,5 @@ textarea.input { resize: vertical; line-height: 1.5; min-height: 140px; }
 .sx-biz .sx-biz-small:hover { border-color: var(--text); background: rgba(255, 255, 255, .05); }
 .sx-tip { font-size: 13px; }
 .nowrap { white-space: nowrap; }
+/* 404 page */
+.nf-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 28px 0 0; }
