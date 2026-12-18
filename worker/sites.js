@@ -172,8 +172,8 @@ async function siteExtras(env, slug) {
   const key = new Request(`https://live.sogilex.internal/extras/${slug}`);
   let cache = null;
   try { cache = caches.default; const hit = await cache.match(key); if (hit) return await hit.json(); } catch { /* no cache here */ }
-  const [menu, shop, booking] = await Promise.all([publicMenu(env, slug), publicShop(env, slug), ask(env, 'site_booking', { p_slug: slug })]);
-  const out = { menu: !!menu, shop: null, booking: bookingUrl(booking) };
+  const [menu, shop, booking, pay] = await Promise.all([publicMenu(env, slug), publicShop(env, slug), ask(env, 'site_booking', { p_slug: slug }), ask(env, 'site_pay', { p_slug: slug })]);
+  const out = { menu: !!menu, shop: null, booking: bookingUrl(booking), pay: bookingUrl(pay) };
   if (shop) {
     const d = shop.data;
     let photos = new Set();
@@ -256,33 +256,45 @@ function scanLinks(src) {
   return out;
 }
 const inPage = (h) => /^\/?#/.test(h) || h === '';
-function bookingPlan(html, url) {
-  const all = scanLinks(html);
-  const retarget = new Set(all.map((a, i) => (a.text.length <= 40 && BOOK_TEXT.test(a.text) && inPage(a.href) ? i : -1)).filter((i) => i >= 0));
-  const isBook = (a, i) => retarget.has(i) || a.href === url;
-  const navHas = all.some((a, i) => a.nav && isBook(a, i));
-  const bodyHas = all.some((a, i) => !a.nav && !a.header && isBook(a, i));
+function linkPlan(all, url, test, button) {
+  const retarget = new Set(all.map((a, i) => (a.text.length <= 40 && test(a.text) && inPage(a.href) ? i : -1)).filter((i) => i >= 0));
+  const isIt = (a, i) => retarget.has(i) || a.href === url;
+  const navHas = all.some((a, i) => a.nav && isIt(a, i));
+  const bodyHas = all.some((a, i) => !a.nav && !a.header && isIt(a, i));
   // The page's first button outside the header and menu bar (the top section's main button, usually).
-  const first = bodyHas ? -1 : all.findIndex((a) => !a.nav && !a.header && /\b(btn|button|cta)/i.test(a.cls));
+  const first = !button || bodyHas ? -1 : all.findIndex((a) => !a.nav && !a.header && /\b(btn|button|cta)/i.test(a.cls));
   return { retarget, navHas, first, cls: first >= 0 ? all[first].cls : '' };
 }
+const bookingPlan = (all, url) => linkPlan(all, url, (t) => BOOK_TEXT.test(t), true);
+// ---------- payment link (044) ----------
+// The owner's own payment page (Venmo, Stripe, Square, PayPal...). Sogilex takes no payments. With a link set: the
+// site's own payment links that point inside the page ("Pay now", "Make a payment", "Pay your invoice") go there, and
+// if the menu bar has none, "Pay" is added to it. No extra button in the page: paying is for existing customers.
+// Whole-text match only (after any arrow), so "Payment options" or "Pay what you can" stay as they are.
+const PAY_TEXT = /^(pay|pay (now|online|here|today)|pay (my|your|an|a|the) (bill|invoice|balance)|pay (bill|invoice) online|make an? payment|make an? payment online)$/i;
+const payPlan = (all, url) => linkPlan(all, url, (t) => PAY_TEXT.test(t.replace(/[^\p{L}\p{N}]+$/u, '')), false);
 
 async function withExtras(html, ex) {
   const links = [];
   if (ex.menu && !linksTo(html, 'menu')) links.push(['/menu', 'Menu']);
   if (ex.shop && !linksTo(html, 'shop')) links.push(['/shop', 'Shop']);
-  const book = ex.booking ? bookingPlan(html, ex.booking) : null;
-  const ext = book ? ` target="_blank" rel="noopener"` : '';
+  const all = ex.booking || ex.pay ? scanLinks(html) : null;
+  const book = ex.booking ? bookingPlan(all, ex.booking) : null;
+  const pay = ex.pay ? payPlan(all, ex.pay) : null;
+  const ext = ` target="_blank" rel="noopener"`;
   if (book && !book.navHas) links.push([ex.booking, 'Book now', true]);
+  if (pay && !pay.navHas) links.push([ex.pay, 'Pay', true]);
   const feature = ex.shop && ex.shop.feature && ex.shop.items.length ? featuredItems(ex.shop) : '';
-  if (!links.length && !feature && !book) return html;
+  if (!links.length && !feature && !book && !pay) return html;
   const rw = new HTMLRewriter();
-  if (book) {
+  if (book || pay) {
     let ai = 0;
+    const out = (el, url) => { el.setAttribute('href', url); el.setAttribute('target', '_blank'); el.setAttribute('rel', 'noopener'); };
     rw.on('a', { element(el) {
       const i = ai++;
-      if (book.retarget.has(i)) { el.setAttribute('href', ex.booking); el.setAttribute('target', '_blank'); el.setAttribute('rel', 'noopener'); }
-      if (i === book.first) el.before(`<a class="${attr(book.cls)}" href="${attr(ex.booking)}"${ext}>Book now</a> `, { html: true });
+      if (book && book.retarget.has(i)) out(el, ex.booking);
+      else if (pay && pay.retarget.has(i)) out(el, ex.pay);
+      if (book && i === book.first) el.before(`<a class="${attr(book.cls)}" href="${attr(ex.booking)}"${ext}>Book now</a> `, { html: true });
     } });
   }
   if (links.length) {

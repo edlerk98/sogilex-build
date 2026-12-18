@@ -277,6 +277,7 @@
     refreshPublish();
     loadOwn();
     loadBooking();
+    loadPay();
   }
 
   // ---------- booking link (043) ----------
@@ -332,6 +333,48 @@
     $('book-go').disabled = false;
   }
   if ($('book-form')) $('book-form').addEventListener('submit', (e) => { e.preventDefault(); saveBooking($('book-url').value); });
+
+  // ---------- payment link (044) ----------
+  // The owner's own payment page (Venmo, Stripe, Square...). Sogilex takes no payments: the Worker adds "Pay" to the
+  // published site's menu bar and points its own "Pay now"-style links there (worker/sites.js); Invoices prints it with a QR code.
+  let pay = null;
+  const paySay = (t, err) => { const m = $('pay-status'); m.textContent = t || ''; m.className = 'status' + (err ? ' err' : t ? ' ok' : ''); };
+  function drawPay() {
+    const note = $('pay-note'); const app = pay && window.SogilexPay && SogilexPay.app(pay);
+    note.replaceChildren();
+    if (pay) {
+      note.append(`Your website's Pay button ${app ? `goes to your ${app} page` : 'goes to this page'}. `,
+        Object.assign(document.createElement('a'), { href: pay, target: '_blank', rel: 'noopener', textContent: 'Test the link' }), ' · ');
+      const rm = Object.assign(document.createElement('button'), { type: 'button', className: 'linkish', textContent: 'Remove it' });
+      rm.addEventListener('click', () => savePay(''));
+      note.append(rm);
+    } else note.textContent = site.slug ? 'No payment link yet.' : 'It shows on your website once it\'s published.';
+  }
+  async function loadPay() {
+    const box = $('pay'); if (!box) return;
+    if (!site.can_publish || !window.SogilexPay) { box.hidden = true; return; }
+    try { const { data, error } = await db.rpc('my_pay_link').abortSignal(AbortSignal.timeout(8000)); if (error) throw error; pay = data || null; }
+    catch { box.hidden = true; return; }
+    box.hidden = false; $('pay-url').value = pay || ''; drawPay();
+  }
+  async function savePay(raw) {
+    const url = SogilexPay.clean(raw);
+    if (url === null) {
+      paySay(/^\s*@/.test(raw || '') ? 'Paste the whole link, not just your name. In Venmo: Me, then Share, then Copy link. It looks like venmo.com/u/your-name.'
+        : 'That doesn\'t look like a payment page address. Open your payment page, copy the whole address from the top of the browser, and paste it here.', true);
+      $('pay-url').focus(); return;
+    }
+    if (url === (pay || '')) { paySay(url ? 'Already saved.' : ''); return; }
+    $('pay-go').disabled = true; paySay(url ? 'Saving…' : 'Removing…');
+    try {
+      const { data, error } = await db.rpc('set_pay_link', { p_url: url || null }).abortSignal(AbortSignal.timeout(10000));
+      if (error) throw error;
+      pay = data || null; $('pay-url').value = pay || ''; drawPay();
+      paySay(pay ? (site.slug ? 'Saved. Your live website updates within a couple of minutes, and new invoices show it.' : 'Saved. Your invoices show it now; your website once it\'s published.') : (site.slug ? 'Removed. Your live website goes back to normal within a couple of minutes.' : 'Removed.'));
+    } catch (e) { paySay((e && e.message) || 'That didn\'t save. Try again.', true); }
+    $('pay-go').disabled = false;
+  }
+  if ($('pay-form')) $('pay-form').addEventListener('submit', (e) => { e.preventDefault(); savePay($('pay-url').value); });
 
   // ---------- your own web address (038) ----------
   // www.yourbusiness.com instead of name.sogilex.net: Do it yourself + the $5/month add-on, or included (done-for-you

@@ -411,6 +411,7 @@
       pf('b-web', 'Website (optional)', 'website', { maxlength: '120' }),
       labelled('b-pay', 'How to pay you (printed on invoices)', h('textarea', { class: 'input mtext', rows: '3', maxlength: '600', oninput: set('pay'),
         placeholder: 'e.g. Checks payable to Your Business LLC. Zelle: you@example.com' }, profile.pay || '')),
+      payLinkField(),
       h('div', { class: 'inv-two' },
         labelled('b-terms', 'Usual payment terms', h('select', { class: 'mselect', onchange: (e) => { profile.terms = Number(e.target.value); saveProfile(); } },
           TERMS.map(([n, t]) => h('option', { value: String(n), selected: termsDays() === n ? true : null, text: t })))),
@@ -606,6 +607,74 @@
     refreshNumbers();
   }
 
+  // ---------- payment link (044) ----------
+  // The owner's own payment page (Venmo, Stripe, Square...), shared with Build's website Pay button (brand_kits.pay_url,
+  // copied into these details as payUrl so a sent invoice keeps it). Unpaid invoices print it with a QR code.
+  function payLinkField() {
+    const note = h('p', { class: 'mhint', id: 'b-paylink-note', role: 'status', 'aria-live': 'polite',
+      text: 'Venmo, Stripe, Square, PayPal or Cash App. Unpaid invoices show a "Pay online" link and QR code. Your website\'s Pay button uses it too.' });
+    const input = h('input', { class: 'input', type: 'url', inputmode: 'url', autocomplete: 'off', spellcheck: 'false', maxlength: '500',
+      placeholder: 'https://venmo.com/u/your-business', value: profile.payUrl || '', 'aria-describedby': 'b-paylink-note',
+      onchange: (e) => savePayLink(e.target, note),
+      onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } } });
+    return h('div', {}, labelled('b-paylink', 'Payment link (optional)', input), note);
+  }
+  async function savePayLink(input, note) {
+    if (!window.SogilexPay) return;
+    const raw = input.value; const url = SogilexPay.clean(raw);
+    const tell = (t, bad) => { note.textContent = t; note.classList.toggle('inv-bad', !!bad); };
+    if (url === null) {
+      tell(/^\s*@/.test(raw) ? 'Paste the whole link, not just your name. In Venmo: Me, then Share, then Copy link. It looks like venmo.com/u/your-name.'
+        : 'That doesn\'t look like a payment page address. Open your payment page, copy the whole address from the top of the browser, and paste it here.', true);
+      return;
+    }
+    if (url === (profile.payUrl || '')) { input.value = url; return; }
+    tell(url ? 'Saving…' : 'Removing…');
+    try {
+      const { data, error } = await db.rpc('set_pay_link', { p_url: url || null }).abortSignal(AbortSignal.timeout(10000));
+      if (error) throw error;
+      if (data) profile.payUrl = data; else delete profile.payUrl;
+      input.value = data || '';
+      saveProfile();
+      const app = data && SogilexPay.app(data);
+      tell(data ? `Saved. Unpaid invoices show your ${app || 'payment'} link. Sent invoices keep the link they were sent with.` : 'Removed.');
+    } catch (e) { tell((e && e.message) || 'That didn\'t save. Try again.', true); }
+  }
+  function payQr(url) {
+    if (!window.qrcode) return null;
+    const qr = window.qrcode(0, 'M');
+    qr.addData(url); qr.make();
+    const n = qr.getModuleCount(); const q = 2;
+    let d = '';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c + q} ${r + q}h1v1h-1z`;
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${n + q * 2} ${n + q * 2}`);
+    svg.setAttribute('class', 'inv-qr-code'); svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('shape-rendering', 'crispEdges');
+    const bg = document.createElementNS(NS, 'rect'); bg.setAttribute('width', '100%'); bg.setAttribute('height', '100%'); bg.setAttribute('fill', '#ffffff');
+    const path = document.createElementNS(NS, 'path'); path.setAttribute('d', d); path.setAttribute('fill', '#111111');
+    svg.append(bg, path);
+    return svg;
+  }
+  function paySection(from, total) {
+    if (cur.kind !== 'invoice' || cur.status === 'paid' || cur.status === 'void' || !(total > 0) || !window.SogilexPay) return null;
+    const base = SogilexPay.clean(from.payUrl);
+    if (!base) return null;
+    const ref = cur.number ? numText(cur) : '';
+    const { url, prefilled } = SogilexPay.forAmount(base, total, ref);
+    const app = SogilexPay.app(base);
+    const say = prefilled
+      ? `Scan the code or tap the link to pay ${money(total)}${app ? ` with ${app}` : ''}.`
+      : `Scan the code or tap the link${app ? ` to pay with ${app}` : ' to pay'}. Enter ${money(total)}${ref ? ` and invoice number ${ref}` : ''}.`;
+    return h('section', { class: 'inv-pay' },
+      h('a', { class: 'inv-qr', href: url, 'aria-label': `Pay online: ${SogilexPay.shown(base)}` }, payQr(url)),
+      h('div', { class: 'inv-pay-text' },
+        h('span', { class: 'inv-lab', text: 'Pay online' }),
+        h('p', { text: say }),
+        h('a', { class: 'inv-paylink', href: url, text: SogilexPay.shown(base) })));
+  }
+
   // ---------- the printed page ----------
   function makePage() {
     if (!cur) {
@@ -667,6 +736,7 @@
         h('p', { class: 'inv-addon-sum', text: `Total with all add-ons: ${money(totals(d, true).total)}` })) : null,
       d.notes.trim() ? h('section', { class: 'inv-notes' }, h('span', { class: 'inv-lab', text: 'Notes' }), h('p', { text: d.notes })) : null,
       cur.kind === 'invoice' && from.pay && from.pay.trim() && cur.status !== 'void' ? h('section', { class: 'inv-notes' }, h('span', { class: 'inv-lab', text: 'How to pay' }), h('p', { text: from.pay })) : null,
+      paySection(from, t.total),
       terms ? h('section', { class: 'inv-notes inv-terms' }, h('span', { class: 'inv-lab', text: 'Terms' }), h('p', { text: terms })) : null,
       isQuote && d.sign ? h('section', { class: 'inv-sign' },
         h('span', { class: 'inv-lab', text: addons.length ? 'Accepted by · tick any add-ons above' : 'Accepted by' }),
@@ -760,6 +830,8 @@
       ]);
       if (p.error) throw p.error;
       profile = (p.data && p.data.data) || {};
+      // The payment link lives with the brand kit (Build can change it too); this copy is what a sent invoice keeps.
+      try { const { data: pl, error: pe } = await db.rpc('my_pay_link').abortSignal(AbortSignal.timeout(8000)); if (!pe) { if (pl) profile.payUrl = pl; else delete profile.payUrl; } } catch { /* keep the saved copy */ }
       customers = c; docs = d;
       // First visit: start the business details from the saved menu, if there is one.
       if (!p.data) {

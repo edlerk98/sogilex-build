@@ -265,6 +265,17 @@
           <p class="muted" id="book-note"></p>
           <p class="status" id="book-status" role="status" aria-live="polite"></p>
         </section>
+        <section class="own" id="pay" aria-labelledby="pay-h" hidden>
+          <h3 class="own-h" id="pay-h">Payment link</h3>
+          <p>Take payments with Venmo, Stripe, Square, PayPal, Cash App or another app? Paste your payment page link. Your website's own <b>Pay</b> buttons will go there; if it has none, it gets a <b>Pay</b> link in its menu bar. Your invoices get it too, with a QR code.</p>
+          <form class="own-row" id="pay-form" novalidate>
+            <input class="input" id="pay-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" maxlength="500" placeholder="https://venmo.com/u/your-business" aria-label="Your payment page link" aria-describedby="pay-note">
+            <button class="btn" type="submit" id="pay-go">Save</button>
+          </form>
+          <p class="muted">Sogilex never handles the money: customers pay you directly. This shows on your live website, not in the preview above.</p>
+          <p class="muted" id="pay-note"></p>
+          <p class="status" id="pay-status" role="status" aria-live="polite"></p>
+        </section>
         <form id="mail-form" class="pub-form mail-form" novalidate>
           <label for="mail-to">Email me new messages</label>
           <div class="pub-row">
@@ -332,6 +343,7 @@
 <script src="assets/brand.js" defer></script>
 <script src="assets/photos.js" defer></script>
 <script src="assets/preview-links.js" defer></script>
+<script src="assets/paylink.js" defer></script>
 <script src="assets/build.js" defer></script>
 <script src="assets/scene.js" defer></script>
 </body>
