@@ -27,9 +27,10 @@
   const NOUN = POSTS ? 'post' : 'flyer';
   const MAX_DETAILS = 5;
   const MAX_PHOTOS = 4;
+  const MAX_PAIRS = 8; // "This or that" posts: rows of two choices
   const blankFlyer = () => ({
     v: 1, starter: POSTS ? 'deal' : 'event', size: POSTS ? 'square' : 'letter', font: 'modern', palette: 'cream', layout: 'poster', showLogo: true, showBiz: true,
-    kicker: '', headline: '', sub: '', offer: '', when: '', where: '', details: [''], cta: '', fine: '',
+    kicker: '', headline: '', sub: '', offer: '', when: '', where: '', details: [''], pairs: [{ a: '', b: '' }], cta: '', fine: '',
     biz: { name: '', phone: '', website: '', address: '' }, qr: { url: '', label: '' }, caption: '', tone: 'friendly',
     photos: [], photo: null, photoFit: 'whole', photoSize: 'auto', photoPos: 'below', photoArr: '',
   });
@@ -45,6 +46,7 @@
     ['slab', 'Slab', "'Alfa Slab One', Rockwell, serif"],
     ['western', 'Western', 'Rye, Georgia, serif'],
     ['script', 'Script', "Lobster, 'Brush Script MT', cursive"],
+    ['hand', 'Handwritten', "Caveat, 'Segoe Print', 'Bradley Hand', cursive"],
   ];
   const PALETTES = [ // [id, name, paper, ink, muted, accent]
     ['cream', 'Cream', '#FBF8F2', '#221C18', '#6B5D52', '#8E3B24'],
@@ -97,10 +99,17 @@
       hint: { kicker: 'What our customers say', headline: 'The review, copied exactly as they wrote it', sub: 'Their name, as they signed it', offer: '', when: '', where: '', detail: '', cta: 'Thank you!' },
       labels: { headline: 'The review, word for word', sub: 'Who wrote it, as they signed it (for example "Sarah M., on Google")' }, hide: ['offer', 'when', 'where', 'details'],
       note: 'Only real reviews, copied exactly. Ask before using someone\'s full name.' },
+    // A "This or that" game: followers comment their picks. `pairs` shows the rows of two choices instead of details.
+    thisorthat: { label: 'This or that', pairs: true, look: { font: 'hand', palette: 'sage', layout: 'poster' },
+      hint: { kicker: '', headline: 'This or That?', sub: 'Weekend edition', offer: '', when: '', where: '', detail: '', cta: 'Drop your answers in the comments!',
+        pairs: [['Coffee', 'Tea'], ['Sunrise', 'Sunset'], ['Beach', 'Mountains']] },
+      labels: { sub: 'Line under it (optional), e.g. the topic' }, hide: ['offer', 'when', 'where', 'details'] },
   };
   const STARTERS = POSTS ? POST_STARTERS : FLYER_STARTERS;
   const CAPTION_TONES = [['friendly', 'Friendly'], ['fun', 'Fun'], ['professional', 'Professional'], ['short', 'Short']];
   const hidden = (k) => (STARTERS[flyer.starter].hide || []).includes(k);
+  const hasPairs = () => !!STARTERS[flyer.starter].pairs;
+  const filledPairs = () => (hasPairs() ? flyer.pairs.map((x) => ({ a: x.a.trim(), b: x.b.trim() })).filter((x) => x.a || x.b) : []);
   const lbl = (k, fallback) => (STARTERS[flyer.starter].labels || {})[k] || fallback;
 
   function normalize(f) {
@@ -108,6 +117,8 @@
     const out = { ...b, ...f, biz: { ...b.biz, ...(f.biz || {}) }, qr: { ...b.qr, ...(f.qr || {}) } };
     for (const k of ['kicker', 'headline', 'sub', 'offer', 'when', 'where', 'cta', 'fine']) out[k] = String(out[k] || '');
     out.details = Array.isArray(out.details) && out.details.length ? out.details.slice(0, MAX_DETAILS).map((x) => String(x || '')) : [''];
+    out.pairs = Array.isArray(out.pairs) && out.pairs.length
+      ? out.pairs.slice(0, MAX_PAIRS).map((x) => ({ a: String((x && x.a) || '').slice(0, 40), b: String((x && x.b) || '').slice(0, 40) })) : [{ a: '', b: '' }];
     if (!STARTERS[out.starter]) out.starter = POSTS ? 'deal' : 'event';
     if (!SIZES.includes(out.size)) out.size = SIZES[0];
     if (!FONTS.some(([id]) => id === out.font)) out.font = 'modern';
@@ -374,7 +385,8 @@
     return {
       kind: flyer.starter, kicker: t(flyer.kicker), headline: t(flyer.headline), sub: t(flyer.sub),
       offer: hidden('offer') ? '' : t(flyer.offer), when: hidden('when') ? '' : t(flyer.when), where: hidden('where') ? '' : t(flyer.where),
-      details: hidden('details') ? [] : flyer.details.map(t).filter(Boolean), cta: t(flyer.cta), fine: t(flyer.fine),
+      details: hasPairs() ? filledPairs().map((x) => [x.a, x.b].filter(Boolean).join(' or '))
+        : hidden('details') ? [] : flyer.details.map(t).filter(Boolean), cta: t(flyer.cta), fine: t(flyer.fine),
       business: { name: t(flyer.biz.name), phone: t(flyer.biz.phone), website: t(flyer.biz.website), address: t(flyer.biz.address) },
     };
   }
@@ -486,6 +498,20 @@
     flyer.details.forEach((d, i) => details.append(h('div', { class: 'mrow' },
       field(flyer.details, i, { maxlength: '70', placeholder: i ? 'Another detail' : ht.detail, 'aria-label': `Detail ${i + 1}` }),
       flyer.details.length > 1 ? h('button', { type: 'button', class: 'iconbtn danger', 'aria-label': 'Remove this detail', text: '✕', onclick: () => { flyer.details.splice(i, 1); changed(true); } }) : null)));
+    if (hasPairs()) {
+      const rows = h('div', { class: 'stack' });
+      const ex = ht.pairs || [];
+      flyer.pairs.forEach((p, i) => rows.append(h('div', { class: 'f-pair-row' },
+        field(p, 'a', { maxlength: '40', placeholder: (ex[i] || [])[0] || 'This', 'aria-label': `Choice ${i + 1}, this` }),
+        h('span', { class: 'f-pair-or', 'aria-hidden': 'true', text: 'or' }),
+        field(p, 'b', { maxlength: '40', placeholder: (ex[i] || [])[1] || 'That', 'aria-label': `Choice ${i + 1}, that` }),
+        flyer.pairs.length > 1 ? h('button', { type: 'button', class: 'iconbtn danger', 'aria-label': `Remove choice ${i + 1}`, text: '✕', onclick: () => { flyer.pairs.splice(i, 1); changed(true); } }) : h('span'))));
+      wrap.append(h('div', { class: 'mgroup' },
+        h('h3', { text: 'The choices' }),
+        h('p', { class: 'mhint', text: `Up to ${MAX_PAIRS} pairs. Short words read best. Your followers comment their picks.` }),
+        rows,
+        flyer.pairs.length < MAX_PAIRS ? h('button', { type: 'button', class: 'addbtn', text: '+ Add a pair', onclick: () => { flyer.pairs.push({ a: '', b: '' }); changed(true); } }) : null));
+    }
     wrap.append(h('div', { class: 'mgroup' },
       h('h3', { text: 'The facts' }),
       hidden('when') ? null : labelled('f-when', lbl('when', 'When'), field(flyer, 'when', { maxlength: '60', placeholder: ht.when || 'Saturday, May 3 · 8pm' })),
@@ -615,6 +641,10 @@
     const info = rows.length ? h('div', { class: 'f-info' }, rows.map(([l, v]) => h('div', { class: 'f-row' }, h('span', { class: 'f-lab', text: l }), h('span', { class: 'f-val', text: t(v) })))) : null;
     const dets = hidden('details') ? [] : flyer.details.map(t).filter(Boolean);
     const details = dets.length ? h('ul', { class: 'f-details' }, dets.map((d) => h('li', { text: d }))) : null;
+    const prs = filledPairs();
+    const pairs = prs.length ? h('div', { class: 'f-pairs' }, prs.map((x) => h('div', { class: 'f-pair' },
+      h('span', { class: 'f-pa', text: x.a }), h('span', { class: 'f-por', text: 'or' }), h('span', { class: 'f-pb', text: x.b })))) : null;
+    if (hasPairs()) page.classList.add('is-pairs');
     const cta = t(flyer.cta) ? h('p', { class: 'f-cta', text: t(flyer.cta) }) : null;
     const qu = qrUrl(flyer.qr.url);
     const qrEl = qu ? h('div', { class: 'f-qr' }, qrSvg(qu), t(flyer.qr.label) ? h('span', { class: 'f-qr-label', text: t(flyer.qr.label) }) : null) : null;
@@ -633,7 +663,7 @@
     const pos = flyer.photoPos;
     if (flyer.layout === 'block') inner.append(h('div', { class: 'f-band' }, brand, pos === 'above' ? photo : null, hero), pos === 'below' && photo ? photo : '');
     else { if (brand) inner.append(brand); mid.append(...(pos === 'above' ? [photo, hero] : pos === 'below' ? [hero, photo] : [hero]).filter(Boolean)); }
-    mid.append(...[offer, info, details, cta, pos === 'bottom' ? photo : null].filter(Boolean));
+    mid.append(...[offer, info, details, pairs, cta, pos === 'bottom' ? photo : null].filter(Boolean));
     inner.append(mid);
     if (foot) inner.append(foot);
     if (TRIAL()) inner.append(h('p', { class: 'f-mark', text: SogilexUpgrade.MARK }));
@@ -658,7 +688,7 @@
   function fits(page) {
     const inner = page.firstChild;
     if (inner.offsetHeight > page.clientHeight + 1) return false;
-    for (const el of page.querySelectorAll('.f-head, .f-offer, .f-val')) if (el.scrollWidth > el.clientWidth + 1) return false;
+    for (const el of page.querySelectorAll('.f-head, .f-offer, .f-val, .f-pa, .f-pb')) if (el.scrollWidth > el.clientWidth + 1) return false;
     return true;
   }
   function fit(page) {
@@ -708,9 +738,10 @@
     'Alfa Slab One': [['400', 'normal', 'alfa-slab-one-latin-400-normal']],
     Rye: [['400', 'normal', 'rye-latin-400-normal']],
     Lobster: [['400', 'normal', 'lobster-latin-400-normal']],
+    Caveat: [['600', 'normal', 'caveat-latin-600-normal'], ['700', 'normal', 'caveat-latin-700-normal']],
   };
   const FAMILIES = { classic: ['EB Garamond'], elegant: ['Playfair Display', 'EB Garamond'], modern: ['Inter'], bold: ['Bebas Neue', 'Inter'], warm: ['Fraunces'],
-    heavy: ['Anton', 'Inter'], slab: ['Alfa Slab One', 'Inter'], western: ['Rye', 'EB Garamond'], script: ['Lobster', 'Inter'] };
+    heavy: ['Anton', 'Inter'], slab: ['Alfa Slab One', 'Inter'], western: ['Rye', 'EB Garamond'], script: ['Lobster', 'Inter'], hand: ['Caveat', 'Inter'] };
   const fontCache = {};
   const toDataUrl = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
   async function fontCss() {

@@ -29,6 +29,7 @@ Style:
 - Then a blank line and 2 to 4 relevant hashtags. Only use a place in a hashtag if that place appears in the facts (for example a city in the address). No hashtags for the professional tone if the owner asks for none.
 - For a customer review: quote it exactly as given, with the name exactly as given, or don't quote it at all. Don't add words to the review, don't say what the customer "loved" beyond what they wrote, and don't invent a star rating.
 - For a job post: only the jobs, hours and way to apply that are given. No pay, benefits or perks unless given.
+- For a This or That game: the details are the pairs of choices. Invite people to comment their picks; you may mention a pair or two. Don't say which ones the owner prefers unless given.
 
 Tones: friendly (default, warm and welcoming), fun (playful, a little punchy, still no exaggeration), professional (calm, polished, no emoji), short (one or two sentences plus hashtags).
 
@@ -38,7 +39,7 @@ Return only the caption text in the "caption" field: no quotes around it, no tit
 
 const SCHEMA = { type: "object", additionalProperties: false, required: ["caption"], properties: { caption: { type: "string" } } };
 const TONES = ["friendly", "fun", "professional", "short"];
-const KINDS: Record<string, string> = { deal: "deal or special", event: "event", item: "featured item", announce: "announcement", hiring: "job post", review: "customer review" };
+const KINDS: Record<string, string> = { deal: "deal or special", event: "event", item: "featured item", announce: "announcement", hiring: "job post", review: "customer review", thisorthat: "This or That game (followers comment which of each pair they prefer)" };
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -53,7 +54,7 @@ export function factsOf(p: Any): string {
     [p?.kind === "review" ? "The review, exactly as written" : "Headline", s(p?.headline, 300)],
     [p?.kind === "review" ? "Who wrote it" : "Line under the headline", s(p?.sub, 140)],
     ["Price or deal", s(p?.offer, 40)], [p?.kind === "hiring" ? "Hours" : "When", s(p?.when, 80)], ["Where", s(p?.where, 100)],
-    ["Details", (Array.isArray(p?.details) ? p.details : []).map((d: unknown) => s(d, 90)).filter(Boolean).slice(0, 5).join("; ")],
+    ["Details", (Array.isArray(p?.details) ? p.details : []).map((d: unknown) => s(d, 90)).filter(Boolean).slice(0, p?.kind === "thisorthat" ? 8 : 5).join("; ")],
     ["What people should do", s(p?.cta, 80)], ["Fine print", s(p?.fine, 160)],
     ["Phone", s(b.phone, 40)], ["Website or social", s(b.website, 100)], ["Address", s(b.address, 140)],
   ];
